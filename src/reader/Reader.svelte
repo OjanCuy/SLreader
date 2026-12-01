@@ -30,6 +30,7 @@
   import { dismissToast, showToast } from "../lib/components/toasts.svelte";
   import { attachMessage } from "../lib/importTexts";
   import { libraryErrorMessage, SAVE_ERROR } from "../lib/libraryTexts";
+  import { addCloseSaver } from "../lib/closing";
   import { createHighlightStore, type HighlightStore } from "./highlightStore.svelte";
   import { createPageSaver, type PageSaver } from "./pageSaver";
   import PasswordDialog from "./PasswordDialog.svelte";
@@ -162,6 +163,8 @@
     });
     const tried = password;
     password = undefined;
+    // The reading position is saved before the window closes; never asked about (T-55).
+    const stopCloseSaver = addCloseSaver(() => saver.flush().then(() => true));
 
     (async () => {
       try {
@@ -199,6 +202,7 @@
 
     return () => {
       stopped = true;
+      stopCloseSaver();
       saver.flush();
       opened?.close();
     };

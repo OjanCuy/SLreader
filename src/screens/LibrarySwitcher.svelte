@@ -13,9 +13,14 @@
     /** Another library was opened and is now the active one. */
     onswitch: (library: LibrarySummary) => void;
     onshowall: () => void;
+    /**
+     * Saves what is still waiting in the open library. Opening or creating another one
+     * ends this library's session, after which nothing more can be saved to it (T-55).
+     */
+    beforeswitch?: () => Promise<void>;
   }
 
-  let { current, onswitch, onshowall }: Props = $props();
+  let { current, onswitch, onshowall, beforeswitch }: Props = $props();
 
   let libraries = $state<LibrarySummary[]>([]);
   let creating = $state(false);
@@ -35,6 +40,7 @@
     if (library.id === current.id || switching) return;
     switching = true;
     try {
+      await beforeswitch?.();
       onswitch(await openLibrary(library.id));
     } catch (failure) {
       // The current library stays open.
@@ -65,7 +71,14 @@
       };
     }),
     { separator: true },
-    { label: "Create library", onselect: () => (creating = true) },
+    {
+      label: "Create library",
+      onselect: () => {
+        creating = true;
+        // Done long before the new library is created.
+        beforeswitch?.().catch(() => {});
+      },
+    },
     { label: "All libraries", onselect: () => onshowall() },
   ]);
 </script>

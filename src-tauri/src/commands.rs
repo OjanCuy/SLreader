@@ -20,6 +20,7 @@ use crate::papers::{self, ImportOutcome, ImportReport, PaperListItem};
 use crate::ref_links;
 use crate::references;
 use crate::settings::{self, CsvDelimiter, PageMode, Theme};
+use crate::closing::CloseGuard;
 use crate::{AppDb, CurrentLibrary};
 
 /// A panic while holding a lock must not disable every later command.
@@ -1026,4 +1027,19 @@ pub fn list_papers(
     let current = lock(&current.0);
     let (conn, folder) = libraries::library_and_folder_for_reading(&current, session)?;
     papers::list_papers(conn, folder, &|id| extraction.still_extracting(id))
+}
+
+/// Closes the window after the UI saved what was waiting, or the user chose
+/// "Close anyway" (T-55). Unlike a close request, it is not asked about again.
+#[tauri::command]
+pub fn close_window(window: WebviewWindow) -> Result<(), LibraryError> {
+    window
+        .destroy()
+        .map_err(|error| LibraryError::new(libraries::ErrorCode::Other, error.to_string()))
+}
+
+/// The UI keeps the window open, e.g. to ask about changes that could not be saved.
+#[tauri::command]
+pub fn keep_window_open(guard: State<'_, CloseGuard>) {
+    guard.answered();
 }

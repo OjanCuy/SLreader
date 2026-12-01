@@ -88,6 +88,7 @@
   import DeletePaperDialog from "./DeletePaperDialog.svelte";
   import DropZone from "./DropZone.svelte";
   import ImportReferencesDialog from "./ImportReferencesDialog.svelte";
+  import { addCloseSaver } from "../lib/closing";
   import LibrarySwitcher from "./LibrarySwitcher.svelte";
   import PaperList from "./PaperList.svelte";
   import { BACK_TO_PDF, HIDE_LIST, SHOW_LIST, SPOKEN } from "./paperListTexts";
@@ -318,6 +319,15 @@
   /** Open toasts with a question or "Try again"; they belong to this library only. */
   const questions: number[] = [];
 
+  /** Everything typed is saved; false when something could not be. */
+  async function saveAll(): Promise<boolean> {
+    await Promise.all([decisions.settle(), highlights.settle(), settings.flush()]);
+    return !(decisions.saveFailed || highlights.saveFailed || settings.failed || appSettings.failed);
+  }
+
+  // Before the window closes (T-55).
+  const stopCloseSaver = addCloseSaver(saveAll);
+
   onMount(() => {
     refresh();
     refreshHasTags();
@@ -331,6 +341,7 @@
       decisions.dispose();
       settings.dispose();
       appSettings.dispose();
+      stopCloseSaver();
       questions.forEach(dismissToast);
       stop.then((unlisten) => unlisten()).catch(() => {});
     };
@@ -732,7 +743,7 @@
           onclick={toggleList}
         />
       </span>
-      <LibrarySwitcher current={library} {onswitch} {onshowall} />
+      <LibrarySwitcher current={library} {onswitch} {onshowall} beforeswitch={() => saveAll().then(() => {})} />
     </div>
     {#if summary}<SummaryBar {summary} {compact} />{/if}
     <div class="actions">

@@ -5,8 +5,8 @@ export const SAVE_DELAY_MS = 400;
 
 export interface PageSaver {
   change: (page: number) => void;
-  /** Saves a waiting page at once, e.g. when the paper is closed. */
-  flush: () => void;
+  /** Saves a waiting page at once, e.g. when the paper is closed; resolves when done. */
+  flush: () => Promise<void>;
 }
 
 export function createPageSaver(
@@ -16,13 +16,13 @@ export function createPageSaver(
   let waiting: number | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function flush() {
+  async function flush() {
     clearTimeout(timer);
     if (waiting === null) return;
     const page = waiting;
     waiting = null;
     // Not shown to the user: only the reading position is lost.
-    save(page)?.catch((failure) => console.error("The last read page was not saved", failure));
+    await save(page)?.catch((failure) => console.error("The last read page was not saved", failure));
   }
 
   return {

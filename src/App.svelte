@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getTheme, type LibrarySummary } from "./lib/api";
+  import { closeWindow, getTheme, keepWindowOpen, onCloseRequested, type LibrarySummary } from "./lib/api";
+  import { saveBeforeClose } from "./lib/closing";
   import Button from "./lib/components/Button.svelte";
   import ToastRegion from "./lib/components/ToastRegion.svelte";
   import { applyTheme } from "./lib/theme";
+  import CloseUnsavedDialog from "./screens/CloseUnsavedDialog.svelte";
   import LibrariesScreen from "./screens/LibrariesScreen.svelte";
   import Workspace from "./screens/Workspace.svelte";
 
@@ -18,6 +20,44 @@
       console.error("The theme could not be read", failure);
     }
   });
+
+  // Closing the window (T-55): what is still waiting is saved first. When something
+  // could not be saved, the user decides; the changes stay on screen until then.
+  let askingToClose = $state(false);
+  let closing = false;
+
+  onMount(() => {
+    const stop = onCloseRequested(async () => {
+      if (closing) return;
+      if (askingToClose) {
+        // Asked again while the question is open: it stays the question.
+        keepWindowOpen().catch(() => {});
+        return;
+      }
+      closing = true;
+      try {
+        if (await saveBeforeClose()) {
+          await closeWindow();
+          return;
+        }
+        await keepWindowOpen();
+        askingToClose = true;
+      } catch (failure) {
+        console.error("The window could not be closed", failure);
+      } finally {
+        closing = false;
+      }
+    });
+    stop.catch((failure) => console.error("Closing is not watched", failure));
+    return () => {
+      stop.then((unlisten) => unlisten()).catch(() => {});
+    };
+  });
+
+  function closeAnyway() {
+    askingToClose = false;
+    closeWindow().catch((failure) => console.error("The window could not be closed", failure));
+  }
 
   // Component gallery (T-05), development only: import.meta.env.DEV is false in releases.
   const gallery = import.meta.env.DEV ? () => import("./gallery/Gallery.svelte") : null;
@@ -51,6 +91,10 @@
 {/if}
 
 <ToastRegion />
+
+{#if askingToClose}
+  <CloseUnsavedDialog onclose={() => (askingToClose = false)} onconfirm={closeAnyway} />
+{/if}
 
 <style>
   .dev {

@@ -61,6 +61,7 @@ beforeEach(() => {
   ]);
   mocked.onFileDrag.mockResolvedValue(() => {});
   mocked.onPaperTextChanged.mockResolvedValue(() => {});
+  mocked.onCloseRequested.mockResolvedValue(() => {});
 });
 
 afterEach(() => {

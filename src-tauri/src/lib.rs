@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod closing;
 mod commands;
 pub mod criteria;
 pub mod db;
@@ -23,7 +24,9 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::path::BaseDirectory;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, WindowEvent};
+
+use closing::{CloseGuard, OnClose};
 
 /// The open app database (registry, AI providers, settings), shared by all commands.
 pub struct AppDb(pub Mutex<rusqlite::Connection>);
@@ -68,6 +71,7 @@ pub fn run() {
             }
             app.manage(AppDb(Mutex::new(conn)));
             app.manage(CurrentLibrary::default());
+            app.manage(CloseGuard::default());
 
             // Text extraction in the background (FR-01.6). pdfium.dll ships with the app.
             let dll = app.path().resolve("pdfium/pdfium.dll", BaseDirectory::Resource)?;
@@ -78,7 +82,24 @@ pub fn run() {
             }));
             Ok(())
         })
+        // Typed text still waiting to be saved is saved before the window closes (T-55).
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                match window.state::<CloseGuard>().request(std::time::Instant::now()) {
+                    OnClose::AskUi => {
+                        // Without a way to tell the UI, the window just closes.
+                        if window.emit("close-requested", ()).is_ok() {
+                            api.prevent_close();
+                        }
+                    }
+                    OnClose::Wait => api.prevent_close(),
+                    OnClose::Close => {}
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::close_window,
+            commands::keep_window_open,
             app_info,
             commands::list_libraries,
             commands::create_library,

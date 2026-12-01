@@ -707,3 +707,21 @@ export function onFileDrag(handler: (event: FileDrag) => void): Promise<() => vo
 export function onPaperTextChanged(handler: (session: number) => void): Promise<() => void> {
   return listen<number>("paper-text-changed", (event) => handler(event.payload));
 }
+
+/**
+ * The window was asked to close (T-55). The window stays open until the UI calls
+ * `closeWindow`, or `keepWindowOpen` to ask the user first.
+ */
+export function onCloseRequested(handler: () => void): Promise<() => void> {
+  return listen("close-requested", () => handler());
+}
+
+/** Closes the window, without asking again. */
+export function closeWindow(): Promise<void> {
+  return invoke("close_window");
+}
+
+/** Keeps the window open; the next close request is reported again. */
+export function keepWindowOpen(): Promise<void> {
+  return invoke("keep_window_open");
+}
