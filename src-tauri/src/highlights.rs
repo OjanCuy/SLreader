@@ -7,7 +7,10 @@
 //! highlight sits on the same words at every zoom level.
 //!
 //! Each library has 1 to 8 categories, each with a name and a color of a fixed palette
-//! of 8 (T-61). Managing them is T-62; the schema enforces the rules (migration 002).
+//! of 8 (T-61), managed in Settings (T-62). The functions here check the rules first so
+//! the UI can explain them; the schema enforces them as well (migration 002).
+//! Deleting a category never deletes a highlight: its highlights are moved to another
+//! category in the same transaction.
 //!
 //! Every function receives the connection of the open library from
 //! `libraries::library_for_*` (FR-14.4). Nothing here touches `paper.decision`.
@@ -183,6 +186,126 @@ fn exists(conn: &Connection, sql: &str, id: &str) -> Result<bool, LibraryError> 
 }
 
 const CATEGORY_EXISTS: &str = "SELECT 1 FROM highlight_category WHERE id = ?1";
+
+/// A library has at most this many categories, one per palette color (FR-08.6).
+pub const MAX_CATEGORIES: usize = PaletteColor::ALL.len();
+
+fn category_count(conn: &Connection) -> Result<usize, LibraryError> {
+    Ok(conn.query_row("SELECT count(*) FROM highlight_category", [], |r| r.get::<_, i64>(0))? as usize)
+}
+
+/// The name as stored, after checking that it is filled in and that no other category
+/// has it. Names are compared like the database does: without the spaces around them
+/// and whatever their letter case. `except` is the category being renamed.
+fn checked_category<'a>(
+    conn: &Connection,
+    label: &'a str,
+    color: PaletteColor,
+    except: Option<&str>,
+) -> Result<&'a str, LibraryError> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(invalid("a category needs a name"));
+    }
+    let taken = |sql: &str, value: &str| -> Result<bool, LibraryError> {
+        Ok(conn.query_row(sql, params![value, except], |r| r.get::<_, i64>(0)).optional()?.is_some())
+    };
+    if taken("SELECT 1 FROM highlight_category WHERE lower(trim(label)) = lower(?1) AND id IS NOT ?2", label)? {
+        return Err(LibraryError::new(ErrorCode::DuplicateName, "another category has this name"));
+    }
+    // The UI only offers free colors.
+    if taken("SELECT 1 FROM highlight_category WHERE color = ?1 AND id IS NOT ?2", color.as_str())? {
+        return Err(invalid("another category has this color"));
+    }
+    Ok(label)
+}
+
+/// Adds a category at the end of the list and returns it (FR-08.6).
+pub fn add_category(conn: &Connection, label: &str, color: PaletteColor) -> Result<HighlightCategory, LibraryError> {
+    if category_count(conn)? >= MAX_CATEGORIES {
+        return Err(invalid("a library has at most 8 categories"));
+    }
+    let label = checked_category(conn, label, color, None)?;
+    let (id, sort_order) = conn.query_row(
+        "INSERT INTO highlight_category (label, color, sort_order)
+         VALUES (?1, ?2, (SELECT coalesce(max(sort_order), -1) + 1 FROM highlight_category))
+         RETURNING id, sort_order",
+        params![label, color.as_str()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(HighlightCategory { id, label: label.to_string(), color, sort_order })
+}
+
+/// Renames a category and changes its color (FR-08.6). Its highlights follow, since
+/// they refer to the category, not to the color.
+pub fn update_category(conn: &Connection, id: &str, label: &str, color: PaletteColor) -> Result<(), LibraryError> {
+    let label = checked_category(conn, label, color, Some(id))?;
+    let changed = conn.execute(
+        "UPDATE highlight_category SET label = ?1, color = ?2 WHERE id = ?3",
+        params![label, color.as_str(), id],
+    )?;
+    if changed == 0 {
+        return Err(invalid("no such category"));
+    }
+    Ok(())
+}
+
+/// Puts the categories in the order of `ids`, which must name each of them exactly once.
+/// This is also the order of the highlight popover and its keys 1–8 (FR-03.1).
+pub fn reorder_categories(conn: &Connection, ids: &[String]) -> Result<(), LibraryError> {
+    let transaction = conn.unchecked_transaction()?;
+    let mut stored: Vec<String> = transaction
+        .prepare("SELECT id FROM highlight_category")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut wanted = ids.to_vec();
+    stored.sort();
+    wanted.sort();
+    if stored != wanted {
+        return Err(invalid("the order does not match the categories"));
+    }
+    {
+        let mut update = transaction.prepare("UPDATE highlight_category SET sort_order = ?1 WHERE id = ?2")?;
+        for (position, id) in ids.iter().enumerate() {
+            update.execute(params![position as i64, id])?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+/// How many highlights, of all papers, have this category.
+pub fn category_uses(conn: &Connection, id: &str) -> Result<u32, LibraryError> {
+    Ok(conn.query_row("SELECT count(*) FROM highlight WHERE highlight_category_id = ?1", [id], |r| r.get(0))?)
+}
+
+/// Deletes a category the user has confirmed deleting (O-10). Its highlights are first
+/// moved to `move_to`, in the same transaction, so none is ever lost (FR-08.6): when
+/// the category is in use and `move_to` is missing, is the category itself, or does
+/// not exist, nothing changes. The last category cannot be deleted. Deleting one that
+/// is already gone is fine.
+pub fn delete_category(conn: &Connection, id: &str, move_to: Option<&str>) -> Result<(), LibraryError> {
+    let transaction = conn.unchecked_transaction()?;
+    if !exists(&transaction, CATEGORY_EXISTS, id)? {
+        return Ok(());
+    }
+    if category_count(&transaction)? <= 1 {
+        return Err(invalid("the last category cannot be deleted"));
+    }
+    if category_uses(&transaction, id)? > 0 {
+        let target = move_to.filter(|target| *target != id).ok_or_else(|| invalid("the category is in use"))?;
+        if !exists(&transaction, CATEGORY_EXISTS, target)? {
+            return Err(invalid("no category to move the highlights to"));
+        }
+        transaction.execute(
+            "UPDATE highlight SET highlight_category_id = ?1 WHERE highlight_category_id = ?2",
+            [target, id],
+        )?;
+    }
+    transaction.execute("DELETE FROM highlight_category WHERE id = ?1", [id])?;
+    transaction.commit()?;
+    Ok(())
+}
 
 /// The library's extraction tags, in their order (FR-08.2).
 pub fn list_tags(conn: &Connection) -> Result<Vec<ExtractionTag>, LibraryError> {
@@ -505,5 +628,167 @@ mod tests {
         )
         .unwrap();
         assert_eq!(list_highlights(&conn, &paper).unwrap().len(), 1);
+    }
+
+    // ---- Managing categories (FR-08.6, T-62) ----
+
+    fn names(conn: &Connection) -> Vec<String> {
+        list_categories(conn).unwrap().into_iter().map(|c| format!("{} {}", c.label, c.color.as_str())).collect()
+    }
+
+    #[test]
+    fn adds_renames_recolors_and_keeps_categories_across_reopening() {
+        let (dir, conn, paper) = library_with_paper();
+        let site = add_category(&conn, "  Site ", PaletteColor::Orange).unwrap();
+        assert_eq!((site.label.as_str(), site.color, site.sort_order), ("Site", PaletteColor::Orange, 4));
+        let blue = category(&conn, PaletteColor::Blue);
+        let marked = add_highlight(&conn, &paper, &new(&conn, 1, PaletteColor::Blue, vec![LINE])).unwrap();
+
+        update_category(&conn, &blue, " Methods ", PaletteColor::Purple).unwrap();
+        // Only the letter case of its own name: still the same category.
+        update_category(&conn, &site.id, "SITE", PaletteColor::Orange).unwrap();
+        drop(conn);
+        let conn = crate::db::library::open_library(dir.path()).unwrap().conn;
+        assert_eq!(
+            names(&conn),
+            ["Inclusion green", "Exclusion red", "Methods purple", "Result yellow", "SITE orange"]
+        );
+        // The highlight follows its category to the new color.
+        assert_eq!(list_highlights(&conn, &paper).unwrap(), [marked]);
+    }
+
+    #[test]
+    fn refuses_empty_repeated_names_used_colors_and_a_ninth_category() {
+        let (_dir, conn, _) = library_with_paper();
+        let red = category(&conn, PaletteColor::Red);
+        let before = names(&conn);
+
+        assert!(add_category(&conn, " ", PaletteColor::Gray).is_err());
+        for repeated in ["Exclusion", " exclusion ", "EXCLUSION"] {
+            let error = add_category(&conn, repeated, PaletteColor::Gray).unwrap_err();
+            assert_eq!(error.code, ErrorCode::DuplicateName, "{repeated}");
+        }
+        assert_eq!(add_category(&conn, "Other", PaletteColor::Red).unwrap_err().code, ErrorCode::Other);
+        assert!(update_category(&conn, &red, "", PaletteColor::Red).is_err());
+        assert_eq!(
+            update_category(&conn, &red, "method", PaletteColor::Red).unwrap_err().code,
+            ErrorCode::DuplicateName
+        );
+        assert!(update_category(&conn, &red, "Exclusion", PaletteColor::Green).is_err());
+        assert!(update_category(&conn, "nope", "New", PaletteColor::Gray).is_err());
+        assert_eq!(names(&conn), before);
+
+        for (label, color) in [("A", PaletteColor::Purple), ("B", PaletteColor::Orange), ("C", PaletteColor::Pink)] {
+            add_category(&conn, label, color).unwrap();
+        }
+        add_category(&conn, "D", PaletteColor::Gray).unwrap();
+        assert_eq!(list_categories(&conn).unwrap().len(), MAX_CATEGORIES);
+        assert!(add_category(&conn, "E", PaletteColor::Gray).is_err());
+        assert_eq!(list_categories(&conn).unwrap().len(), MAX_CATEGORIES);
+    }
+
+    #[test]
+    fn reorders_all_categories_or_none() {
+        let (_dir, conn, _) = library_with_paper();
+        let ids: Vec<String> = list_categories(&conn).unwrap().into_iter().map(|c| c.id).collect();
+        let order = |picked: &[usize]| picked.iter().map(|&at| ids[at].clone()).collect::<Vec<_>>();
+
+        reorder_categories(&conn, &order(&[3, 0, 1, 2])).unwrap();
+        let reordered = ["Result yellow", "Inclusion green", "Exclusion red", "Method blue"];
+        assert_eq!(names(&conn), reordered);
+        for wrong in [order(&[0, 1, 2]), order(&[0, 0, 1, 2]), order(&[0, 1, 2, 3, 3])] {
+            assert!(reorder_categories(&conn, &wrong).is_err());
+        }
+        assert_eq!(names(&conn), reordered);
+        // A new category still comes last.
+        add_category(&conn, "Site", PaletteColor::Gray).unwrap();
+        assert_eq!(names(&conn).last().unwrap(), "Site gray");
+    }
+
+    /// Every highlight as (paper, page, text, note, tag, category label).
+    fn every_highlight(conn: &Connection) -> Vec<(String, u32, String, String, Option<String>, String)> {
+        conn.prepare(
+            "SELECT h.paper_id, h.page, h.text, h.note, h.extraction_tag_id, c.label
+             FROM highlight h JOIN highlight_category c ON c.id = h.highlight_category_id ORDER BY h.rowid",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    }
+
+    #[test]
+    fn deleting_a_category_in_use_moves_its_highlights_and_loses_none() {
+        // FR-08.6; rule 8 of CLAUDE.md.
+        let (_dir, conn, paper) = library_with_paper();
+        let other: String = conn.query_row("INSERT INTO paper DEFAULT VALUES RETURNING id", [], |r| r.get(0)).unwrap();
+        conn.execute("UPDATE paper SET decision = 'exclude'", []).unwrap();
+        let tag = add_tag(&conn, "FCR", 0);
+        let red = category(&conn, PaletteColor::Red);
+        let yellow = category(&conn, PaletteColor::Yellow);
+        for (on, page, color) in [
+            (&paper, 1, PaletteColor::Red),
+            (&other, 2, PaletteColor::Red),
+            (&paper, 3, PaletteColor::Green),
+        ] {
+            let saved = add_highlight(&conn, on, &new(&conn, page, color, vec![LINE])).unwrap();
+            let edit = HighlightEdit {
+                category_id: saved.category_id,
+                extraction_tag_id: Some(tag.clone()),
+                note: format!("note {page}"),
+            };
+            update_highlight(&conn, &saved.id, &edit).unwrap();
+        }
+        assert_eq!(category_uses(&conn, &red).unwrap(), 2);
+        assert_eq!(category_uses(&conn, &yellow).unwrap(), 0);
+
+        let before = every_highlight(&conn);
+        delete_category(&conn, &red, Some(&yellow)).unwrap();
+
+        let moved: Vec<_> = before
+            .into_iter()
+            .map(|(p, page, text, note, tag, label)| {
+                (p, page, text, note, tag, if label == "Exclusion" { "Result".to_string() } else { label })
+            })
+            .collect();
+        assert_eq!(every_highlight(&conn), moved);
+        assert_eq!(names(&conn), ["Inclusion green", "Method blue", "Result yellow"]);
+        // Rule 1: decisions stay as they were.
+        let decisions: i64 =
+            conn.query_row("SELECT count(*) FROM paper WHERE decision = 'exclude'", [], |r| r.get(0)).unwrap();
+        assert_eq!(decisions, 2);
+    }
+
+    #[test]
+    fn a_category_in_use_is_kept_without_a_valid_place_for_its_highlights() {
+        let (_dir, conn, paper) = library_with_paper();
+        let red = category(&conn, PaletteColor::Red);
+        add_highlight(&conn, &paper, &new(&conn, 1, PaletteColor::Red, vec![LINE])).unwrap();
+        let before = (names(&conn), every_highlight(&conn));
+
+        for move_to in [None, Some(red.as_str()), Some("no-such-category")] {
+            assert!(delete_category(&conn, &red, move_to).is_err(), "{move_to:?}");
+        }
+        assert_eq!((names(&conn), every_highlight(&conn)), before);
+    }
+
+    #[test]
+    fn deletes_an_unused_category_but_never_the_last_one() {
+        let (_dir, conn, paper) = library_with_paper();
+        let ids: Vec<String> = list_categories(&conn).unwrap().into_iter().map(|c| c.id).collect();
+        // Unused: no place to move to is needed. Already gone: fine.
+        delete_category(&conn, &ids[3], None).unwrap();
+        delete_category(&conn, &ids[3], None).unwrap();
+        delete_category(&conn, &ids[2], None).unwrap();
+        add_highlight(&conn, &paper, &new(&conn, 1, PaletteColor::Green, vec![LINE])).unwrap();
+        delete_category(&conn, &ids[0], Some(&ids[1])).unwrap();
+        assert_eq!(names(&conn), ["Exclusion red"]);
+
+        assert!(delete_category(&conn, &ids[1], None).is_err());
+        assert_eq!(names(&conn), ["Exclusion red"]);
+        assert_eq!(every_highlight(&conn).len(), 1);
+        // The freed colors can be used again.
+        add_category(&conn, "Inclusion", PaletteColor::Green).unwrap();
     }
 }

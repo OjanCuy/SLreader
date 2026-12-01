@@ -1,8 +1,8 @@
 <!--
-  S-04 Settings: the "This library" group (FR-08.1, FR-08.2, FR-08.4) and the "App"
-  group (FR-08.3, FR-08.5). It covers the workspace, which stays as it was behind it.
-  AI providers come with T-41, the search index with T-49. Text approved in T-35 and
-  T-37.
+  S-04 Settings: the "This library" group (FR-08.1, FR-08.2, FR-08.4, FR-08.6) and the
+  "App" group (FR-08.3, FR-08.5). It covers the workspace, which stays as it was behind
+  it. AI providers come with T-41, the search index with T-49. Text approved in T-35,
+  T-37, and T-62.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -11,6 +11,7 @@
   import { SAVE_ERROR } from "../lib/libraryTexts";
   import AppSettings from "./AppSettings.svelte";
   import type { AppSettingsStore } from "./appSettingsStore.svelte";
+  import CategoryList from "./CategoryList.svelte";
   import CriteriaList from "./CriteriaList.svelte";
   import type { SettingsStore } from "./settingsStore.svelte";
   import { APP_SECTIONS, SECTIONS, type SettingsPage } from "./settingsTexts";
@@ -89,6 +90,8 @@
         {#key section}
           {#if section === "export" || section === "appearance"}
             <AppSettings store={app} {section} />
+          {:else if section === "categories"}
+            <CategoryList store={store.categories} {readOnly} />
           {:else}
             <CriteriaList {store} kind={section} {readOnly} />
           {/if}

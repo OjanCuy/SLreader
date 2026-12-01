@@ -288,3 +288,43 @@ describe("after Settings (FR-08.2)", () => {
     );
   });
 });
+
+describe("after Settings (FR-08.6)", () => {
+  it("shows renamed categories and the new category of moved highlights", async () => {
+    mocked.updateHighlight.mockRejectedValueOnce(new Error("disk full"));
+    const { store } = await show();
+    // A note that could not be saved, on a highlight whose category is then deleted.
+    store.editNote("h1", "kept note");
+    store.flush();
+    await tick();
+
+    // Method was renamed; Inclusion was deleted and its highlights moved to Method.
+    const now = [{ id: "c-met", label: "Methods", color: "purple", sortOrder: 0 }] as api.HighlightCategory[];
+    mocked.listHighlightCategories.mockResolvedValue(now);
+    mocked.listHighlights.mockResolvedValue([
+      highlight("h1", 2, { categoryId: "c-met" }),
+      highlight("h2", 5, { categoryId: "c-met", note: "old note" }),
+    ]);
+    await store.refreshCategories();
+
+    expect(store.categories).toEqual(now);
+    expect(store.highlights.map((each) => [each.categoryId, each.note])).toEqual([
+      ["c-met", "kept note"],
+      ["c-met", "old note"],
+    ]);
+    expect(card(0).getByRole("button", { name: "Change category: Methods" })).toBeTruthy();
+    await store.edit("h1", {});
+    expect(mocked.updateHighlight).toHaveBeenLastCalledWith(7, "h1", {
+      categoryId: "c-met",
+      extractionTagId: null,
+      note: "kept note",
+    });
+  });
+
+  it("only reads the categories when none of the paper's was deleted", async () => {
+    const { store } = await show();
+    mocked.listHighlights.mockClear();
+    await store.refreshCategories();
+    expect(mocked.listHighlights).not.toHaveBeenCalled();
+  });
+});

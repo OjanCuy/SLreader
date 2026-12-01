@@ -13,7 +13,7 @@ use crate::criteria::{self, Item, ListKind, NewItem};
 use crate::decisions::{self, Decision, ExclusionReason, Screening, Summary};
 use crate::export::{self, Written, markdown, markdown::MarkdownExport};
 use crate::extraction::Extraction;
-use crate::highlights::{self, ExtractionTag, Highlight, HighlightCategory, HighlightEdit, NewHighlight};
+use crate::highlights::{self, ExtractionTag, Highlight, HighlightCategory, HighlightEdit, NewHighlight, PaletteColor};
 use crate::libraries::{self, LibraryError, LibrarySummary};
 use crate::metadata::{self, Metadata, PaperMetadata};
 use crate::papers::{self, ImportOutcome, ImportReport, PaperListItem};
@@ -277,6 +277,71 @@ pub fn list_highlight_categories(
     let current = lock(&current.0);
     let conn = libraries::library_for_reading(&current, session)?;
     highlights::list_categories(conn)
+}
+
+/// Adds a highlight category at the end of the list (FR-08.6).
+#[tauri::command(async)]
+pub fn add_highlight_category(
+    current: State<'_, CurrentLibrary>,
+    session: u64,
+    label: String,
+    color: PaletteColor,
+) -> Result<HighlightCategory, LibraryError> {
+    let current = lock(&current.0);
+    let conn = libraries::library_for_writing(&current, session)?;
+    highlights::add_category(conn, &label, color)
+}
+
+/// Renames a highlight category and sets its color (FR-08.6).
+#[tauri::command(async)]
+pub fn update_highlight_category(
+    current: State<'_, CurrentLibrary>,
+    session: u64,
+    id: String,
+    label: String,
+    color: PaletteColor,
+) -> Result<(), LibraryError> {
+    let current = lock(&current.0);
+    let conn = libraries::library_for_writing(&current, session)?;
+    highlights::update_category(conn, &id, &label, color)
+}
+
+/// Saves the order of the highlight categories (FR-08.6).
+#[tauri::command(async)]
+pub fn reorder_highlight_categories(
+    current: State<'_, CurrentLibrary>,
+    session: u64,
+    ids: Vec<String>,
+) -> Result<(), LibraryError> {
+    let current = lock(&current.0);
+    let conn = libraries::library_for_writing(&current, session)?;
+    highlights::reorder_categories(conn, &ids)
+}
+
+/// How many highlights have a category, for the delete confirmation.
+#[tauri::command(async)]
+pub fn count_highlight_category_uses(
+    current: State<'_, CurrentLibrary>,
+    session: u64,
+    id: String,
+) -> Result<u32, LibraryError> {
+    let current = lock(&current.0);
+    let conn = libraries::library_for_reading(&current, session)?;
+    highlights::category_uses(conn, &id)
+}
+
+/// Deletes a category the user has confirmed deleting (O-10), after moving its
+/// highlights to `move_to` (FR-08.6).
+#[tauri::command(async)]
+pub fn delete_highlight_category(
+    current: State<'_, CurrentLibrary>,
+    session: u64,
+    id: String,
+    move_to: Option<String>,
+) -> Result<(), LibraryError> {
+    let current = lock(&current.0);
+    let conn = libraries::library_for_writing(&current, session)?;
+    highlights::delete_category(conn, &id, move_to.as_deref())
 }
 
 /// The highlights of a paper, by page (FR-03.2).

@@ -73,6 +73,8 @@ pub enum ErrorCode {
     NewerBackup,
     /// Restoring would put more than 250 papers in the library (FR-01.4).
     OverLimit,
+    /// Another highlight category already has this name (FR-08.6).
+    DuplicateName,
     /// Anything else: disk full, no permission, file locked, ...
     Other,
 }

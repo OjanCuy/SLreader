@@ -115,6 +115,40 @@ export function createHighlightStore() {
     );
   }
 
+  /**
+   * Reads the categories again after Settings (FR-08.6). A deleted category's
+   * highlights were moved to another one in the database, so those of the open paper
+   * take their category from there, also in what is still unsaved.
+   */
+  async function refreshCategories(): Promise<void> {
+    if (session < 0) return;
+    const mine = generation;
+    const ofPaper = paperId;
+    let kinds: HighlightCategory[];
+    try {
+      kinds = (await listHighlightCategories(session)) ?? [];
+    } catch (failure) {
+      console.error("The highlight categories could not be read", failure);
+      return;
+    }
+    if (mine !== generation) return;
+    categories = kinds;
+    const gone = (id: string) => !kinds.some((category) => category.id === id);
+    if (ofPaper === null || !highlights.some((each) => gone(each.categoryId))) return;
+    let stored: Map<string, string>;
+    try {
+      await Promise.all(saving.values());
+      stored = new Map(((await listHighlights(session, ofPaper)) ?? []).map((each) => [each.id, each.categoryId]));
+    } catch (failure) {
+      console.error("The highlights could not be read", failure);
+      return;
+    }
+    if (mine !== generation) return;
+    const moved = (id: string, categoryId: string) => (gone(categoryId) ? (stored.get(id) ?? categoryId) : categoryId);
+    for (const [id, { edit }] of unsaved) edit.categoryId = moved(id, edit.categoryId);
+    highlights = highlights.map((each) => ({ ...each, categoryId: moved(each.id, each.categoryId) }));
+  }
+
   async function add(highlight: NewHighlight, crossed: boolean): Promise<void> {
     if (paperId !== null) await addTo(session, paperId, highlight, crossed);
   }
@@ -284,6 +318,7 @@ export function createHighlightStore() {
     },
     open,
     refreshTags,
+    refreshCategories,
     close: () => reset(null),
     add,
     edit,

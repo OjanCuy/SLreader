@@ -46,6 +46,7 @@ export interface LibraryError {
     | "not_a_backup"
     | "newer_backup"
     | "over_limit"
+    | "duplicate_name"
     | "other";
   /** Technical detail. Do not show it to the user. */
   detail: string;
@@ -261,6 +262,42 @@ export interface Highlight extends NewHighlight {
 /** The highlight categories of the open library, in their order (FR-03.1). */
 export function listHighlightCategories(session: number): Promise<HighlightCategory[]> {
   return invoke("list_highlight_categories", { session });
+}
+
+/**
+ * Adds a category at the end of the list (FR-08.6). Rejects with `duplicate_name` when
+ * another category has the name.
+ */
+export function addHighlightCategory(session: number, label: string, color: PaletteColor): Promise<HighlightCategory> {
+  return invoke("add_highlight_category", { session, label, color });
+}
+
+/** Renames a category and sets its color. Rejects with `duplicate_name` as above. */
+export function updateHighlightCategory(
+  session: number,
+  id: string,
+  label: string,
+  color: PaletteColor,
+): Promise<void> {
+  return invoke("update_highlight_category", { session, id, label, color });
+}
+
+/** `ids` names every category, in the new order. */
+export function reorderHighlightCategories(session: number, ids: string[]): Promise<void> {
+  return invoke("reorder_highlight_categories", { session, ids });
+}
+
+/** How many highlights, of all papers, have this category. */
+export function countHighlightCategoryUses(session: number, id: string): Promise<number> {
+  return invoke("count_highlight_category_uses", { session, id });
+}
+
+/**
+ * Only call it after the user has confirmed. The highlights of the category are moved
+ * to `moveTo` first; a category in use is kept when `moveTo` is null.
+ */
+export function deleteHighlightCategory(session: number, id: string, moveTo: string | null): Promise<void> {
+  return invoke("delete_highlight_category", { session, id, moveTo });
 }
 
 /** The highlights of a paper, by page. */

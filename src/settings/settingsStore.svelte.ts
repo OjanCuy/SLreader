@@ -22,6 +22,7 @@ import {
   type CriteriaKind,
 } from "../lib/api";
 import { dismissToast, showToast } from "../lib/components/toasts.svelte";
+import { createCategoryStore } from "./categoryStore.svelte";
 import { GENERIC_ERROR, SAVE_ERROR } from "../lib/libraryTexts";
 import { nextCode, SAVED, type SettingsSection } from "./settingsTexts";
 import type { TemplateItem, TemplateKind } from "./templates";
@@ -69,6 +70,8 @@ export function createSettingsStore(session: () => number) {
   const failures = new Map<string, () => Promise<boolean>>();
   /** Saves waiting for the typing to stop. */
   const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>();
+  /** The highlight categories (T-62), saved on their own but shown and retried as one. */
+  const categories = createCategoryStore(session, () => showSaved());
 
   async function read(kind: SettingsSection): Promise<{ id: string; code: string; label: string }[]> {
     if (kind !== "questions") return (await listCriteria(session(), kind)) ?? [];
@@ -146,9 +149,9 @@ export function createSettingsStore(session: () => number) {
   }
 
   /** Saves everything that is still waiting; resolves when all saves are done. */
-  function flush(): Promise<void> {
+  async function flush(): Promise<void> {
     for (const { run } of [...waiting.values()]) run();
-    return queue;
+    await Promise.all([queue, categories.flush()]);
   }
 
   /** Saves a row once its required fields are filled; an emptied field keeps the old value. */
@@ -299,22 +302,24 @@ export function createSettingsStore(session: () => number) {
   }
 
   /** "Try again": saves everything that could not be saved. */
-  function retry(): Promise<void> {
+  async function retry(): Promise<void> {
     for (const [name, write] of [...failures]) enqueue(name, write);
-    return queue;
+    await Promise.all([queue, categories.retry()]);
   }
 
   /** The library is being left. */
   function dispose(): void {
     disposed = true;
-    if (failures.size > 0) showToast(SAVE_ERROR, "error");
+    if (failures.size > 0 || categories.failed) showToast(SAVE_ERROR, "error");
+    categories.dispose();
     flush();
   }
 
   return {
     lists,
+    categories,
     get failed() {
-      return failed;
+      return failed || categories.failed;
     },
     load,
     edit,

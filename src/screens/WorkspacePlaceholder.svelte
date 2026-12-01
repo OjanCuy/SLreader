@@ -383,6 +383,7 @@
     await Promise.all([
       decisions.refreshReasons(),
       highlights.refreshTags(),
+      highlights.refreshCategories(),
       refreshHasTags(),
       refreshSummary(),
     ]);
