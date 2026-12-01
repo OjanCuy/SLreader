@@ -22,6 +22,7 @@ serde_json = "1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri-plugin-dialog = "2"
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+tauri-plugin-single-instance = "2"
 
 # See https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
