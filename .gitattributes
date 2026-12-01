@@ -1,0 +1,2 @@
+# The fixed export test files are compared byte for byte (T-54).
+src-tauri/src/export/fixtures/*.csv -text

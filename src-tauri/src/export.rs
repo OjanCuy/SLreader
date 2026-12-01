@@ -465,6 +465,76 @@ mod tests {
         );
     }
 
+    /// The library behind the fixed test files of T-54 (PRD Section 9, export
+    /// compatibility). `export/fixtures/expected.json` lists the cells by hand.
+    fn compatibility_library() -> (tempfile::TempDir, Connection) {
+        let (dir, conn) = library();
+        let papers = [
+            (
+                Some(1),
+                "Feeding rates; growth, survival of \"red\" tilapia",
+                None,
+                "include",
+                "Meets IC1.\nSecond line; with a semicolon, a comma, and \"quotes\".",
+            ),
+            (
+                Some(2),
+                "Évaluation à 28 °C: µg·L⁻¹ ± β-glucan ≤ 5 %",
+                None,
+                "exclude",
+                "Kriteria tidak terpenuhi — naïve control",
+            ),
+            (Some(3), "鱼类养殖研究 · Ελληνικά · Кириллица · 🐟", None, "undecided", ""),
+            (Some(4), "=SUM(A1:A2) as a title", None, "include", "- small sample"),
+            (Some(5), "+10% yield", None, "include", "@author mentioned"),
+            // Texts a spreadsheet may take for a number or a date.
+            (Some(6), "00123", None, "include", "1-2"),
+            (Some(7), "1E5", None, "include", "3/4"),
+            (None, "", Some("pdfs/kim-2021.pdf"), "undecided", "No reference number"),
+        ];
+        for (ref_no, title, file, decision, note) in papers {
+            paper(&conn, ref_no, title, file, decision, note);
+        }
+        for (order, label) in ["Species", "FCR, final", "Température (°C)", "=Sample size"].iter().enumerate() {
+            tag(&conn, &order.to_string(), label, order as i64);
+        }
+        for (ref_no, tag, page, text) in [
+            (1, "0", 1, "Oreochromis niloticus"),
+            (1, "0", 2, "Clarias gariepinus"),
+            (1, "1", 3, "The \"FCR\" was 1.4,\r\non average"),
+            (1, "2", 3, "28 ± 0.5 °C"),
+            (1, "3", 4, "-0.5 change"),
+            (2, "0", 1, "鲤鱼 🐟"),
+            (4, "1", 1, "=1+1"),
+            (6, "1", 1, "1.20"),
+            (6, "2", 1, "12-15"),
+            (6, "3", 1, "007"),
+        ] {
+            highlight(&conn, ref_no, Some(tag), page, text);
+        }
+        (dir, conn)
+    }
+
+    #[test]
+    fn the_fixed_compatibility_files_stay_the_same() {
+        // After an intended change: set UPDATE_EXPORT_FIXTURES=1, run this test, and
+        // check the files in Excel and Google Sheets again (docs/Uji-Ekspor-T54.md).
+        let (_dir, conn) = compatibility_library();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/export/fixtures");
+        for (delimiter, name) in [(CsvDelimiter::Semicolon, "semicolon"), (CsvDelimiter::Comma, "comma")] {
+            for (kind, csv) in [
+                ("decisions", decisions_csv(&conn, delimiter).unwrap()),
+                ("extraction", extraction_csv(&conn, delimiter).unwrap()),
+            ] {
+                let file = folder.join(format!("{kind}-{name}.csv"));
+                if std::env::var_os("UPDATE_EXPORT_FIXTURES").is_some() {
+                    fs::write(&file, &csv).unwrap();
+                }
+                assert_eq!(fs::read_to_string(&file).unwrap(), csv, "{kind}-{name}.csv");
+            }
+        }
+    }
+
     #[test]
     fn writes_and_replaces_a_file_without_leftovers() {
         let dir = tempfile::tempdir().unwrap();
