@@ -34,6 +34,7 @@
 <div
   class="popover"
   role="group"
+  data-popover
   style:top="{top}px"
   style:left="{left}px"
   bind:offsetWidth={width}

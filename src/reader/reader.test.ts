@@ -505,6 +505,26 @@ describe("ReaderToolbar", () => {
     expect(await screen.findByText("90%")).toBeTruthy();
   });
 
+  it("zooms and goes to the page field from the keyboard (T-40)", async () => {
+    show();
+    await screen.findByText("100%");
+    const press = (key: string, shiftKey = false) => fireEvent.keyDown(window, { key, ctrlKey: true, shiftKey });
+    // Not left to the web view, which would zoom the whole app.
+    expect(await press("=")).toBe(false);
+    expect(await screen.findByText("110%")).toBeTruthy();
+    await press("+", true);
+    expect(await screen.findByText("125%")).toBeTruthy();
+    await press("-");
+    await press("-");
+    await press("-");
+    expect(await screen.findByText("90%")).toBeTruthy();
+    expect(await press("0")).toBe(false);
+    expect(mocked.setZoom).toHaveBeenLastCalledWith(null);
+
+    expect(await press("g")).toBe(false);
+    expect(document.activeElement).toBe(screen.getByLabelText("Page"));
+  });
+
   it("puts back the current page when the typed page is not a number", async () => {
     show();
     const field = (await screen.findByLabelText("Page")) as HTMLInputElement;

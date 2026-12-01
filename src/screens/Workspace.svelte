@@ -93,6 +93,7 @@
   import { BACK_TO_PDF, HIDE_LIST, SHOW_LIST } from "./paperListTexts";
   import RenumberLinksDialog from "./RenumberLinksDialog.svelte";
   import RestoreBackupDialog from "./RestoreBackupDialog.svelte";
+  import { focusRegion, readShortcut, type Shortcut } from "./shortcuts";
 
   interface Props {
     library: LibrarySummary;
@@ -162,17 +163,27 @@
   let panel = $state<HTMLElement>();
   let reading = $state<HTMLElement>();
   let toggle = $state<HTMLElement>();
+  let top = $state<HTMLElement>();
+  let list = $state<HTMLElement>();
 
-  function toggleList() {
+  async function toggleList() {
+    // The focus must not stay in a list that goes away.
+    const wasInside = list?.contains(document.activeElement) ?? false;
     if (compact) {
       drawerOpen = !drawerOpen;
-      return;
+    } else {
+      listChosen = true;
+      listHidden = !listHidden;
+      setLeftHidden(listHidden)?.catch((failure) =>
+        console.error("The paper list setting was not saved", failure),
+      );
     }
-    listChosen = true;
-    listHidden = !listHidden;
-    setLeftHidden(listHidden)?.catch((failure) =>
-      console.error("The paper list setting was not saved", failure),
-    );
+    await tick();
+    if (!listShown && wasInside) toggle?.querySelector("button")?.focus();
+    // The drawer covers the screen, so the keyboard goes into it (Esc closes it).
+    if (compact && drawerOpen) {
+      (list?.querySelector<HTMLElement>('[aria-current="true"]') ?? list?.querySelector("button"))?.focus();
+    }
   }
 
   function closeDrawer() {
@@ -196,6 +207,73 @@
   function backToPdf() {
     if (scroller) scroller.scrollTop = 0;
     reading?.querySelector<HTMLElement>(".bar button")?.focus();
+  }
+
+  // ---- Keyboard (Brief Section 10) ----
+
+  async function stepPaper(step: -1 | 1) {
+    if (!papers?.length) return;
+    const at = papers.findIndex((paper) => paper.id === selected);
+    // With no paper open, down starts at the first and up at the last.
+    const next = at < 0 ? (step > 0 ? 0 : papers.length - 1) : at + step;
+    const paper = papers[next];
+    if (!paper) return;
+    selected = paper.id;
+    if (compact && scroller) scroller.scrollTop = 0;
+    await tick();
+    list?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  async function runShortcut(shortcut: Shortcut) {
+    switch (shortcut.kind) {
+      case "upload":
+        if (!problem?.readOnly) await upload();
+        break;
+      case "toggle-list":
+        await toggleList();
+        break;
+      case "paper":
+        await stepPaper(shortcut.step);
+        break;
+      case "decide":
+        // Only the user's own key press, and only for the paper that is on screen.
+        if (problem?.readOnly || selected === null) return;
+        if (decisions.status !== "ready" || decisions.paperId !== selected) return;
+        // So that the change is always seen.
+        tab = "decision";
+        await decisions.decide(shortcut.decision);
+        break;
+      case "tab":
+        if (!selectedPaper) return;
+        tab = shortcut.tab;
+        await tick();
+        showDetails();
+        break;
+      case "settings":
+        openSettings();
+        break;
+      case "region":
+        focusRegion(
+          [
+            { element: top },
+            { element: list, first: '[aria-current="true"]' },
+            { element: reading },
+            { element: panel, first: '[role="tab"][aria-selected="true"]' },
+          ],
+          shortcut.backwards,
+        );
+        break;
+    }
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    // Settings covers the workspace.
+    const shortcut = settingsSection === null ? readShortcut(event) : null;
+    // The web view has keys of its own here, e.g. Ctrl+U.
+    if (shortcut || (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "u")) {
+      event.preventDefault();
+    }
+    if (shortcut) runShortcut(shortcut);
   }
 
   // A highlight chosen below the reader is shown in the PDF above (FR-03.4).
@@ -620,6 +698,8 @@
   ]);
 </script>
 
+<svelte:window {onkeydown} />
+
 {#snippet uploadButton()}
   <Button
     variant="primary"
@@ -633,7 +713,7 @@
 {/snippet}
 
 <div class="workspace" class:compact inert={settingsSection !== null}>
-  <header>
+  <header bind:this={top}>
     <div class="start">
       <span bind:this={toggle}>
         <IconButton
@@ -641,6 +721,7 @@
           label={listShown ? HIDE_LIST : SHOW_LIST}
           aria-expanded={listShown}
           aria-controls="paper-list"
+          aria-keyshortcuts="Control+B"
           onclick={toggleList}
         />
       </span>
@@ -675,7 +756,12 @@
         disabled={papers === null}
         items={exportItems}
       />
-      <IconButton icon="settings" label="Settings" onclick={() => openSettings()} />
+      <IconButton
+        icon="settings"
+        label="Settings"
+        aria-keyshortcuts="Control+,"
+        onclick={() => openSettings()}
+      />
     </div>
   </header>
 
@@ -696,6 +782,7 @@
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <nav
+      bind:this={list}
       id="paper-list"
       aria-label="Papers"
       hidden={!listShown}

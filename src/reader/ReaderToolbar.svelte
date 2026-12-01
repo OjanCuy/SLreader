@@ -45,6 +45,14 @@
   ] as const;
 
   const id = $props.id();
+  let field: HTMLInputElement;
+
+  /** Ctrl+G: to the page field, ready for another number. */
+  export function focusPage() {
+    field.focus();
+    field.select();
+  }
+
   let typed = $state("");
   let editing = $state(false);
   const shown = $derived(editing ? typed : String(page));
@@ -83,6 +91,8 @@
   <div class="group page">
     <label for="{id}-page">Page</label>
     <input
+      bind:this={field}
+      aria-keyshortcuts="Control+G"
       id="{id}-page"
       value={shown}
       inputmode="numeric"

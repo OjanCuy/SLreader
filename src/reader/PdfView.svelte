@@ -167,6 +167,7 @@
   // ---- Search (FR-02.1) ----
 
   let searchField: SearchField;
+  let toolbar: ReaderToolbar;
   let query = $state("");
   /** The text of all pages; read once, at the first search. */
   let index = $state.raw<PageIndex[] | null>(null);
@@ -235,12 +236,35 @@
     );
   }
 
-  /** Ctrl+F, instead of the web view's own search, which only sees the drawn pages. */
+  /**
+   * The reader's keys (Brief Section 10): Ctrl+F search, Ctrl+G page, Ctrl+= / Ctrl+-
+   * zoom, Ctrl+0 fit width. They take the place of the web view's own keys, which only
+   * see the drawn pages.
+   */
   function onshortcut(event: KeyboardEvent) {
     if (picking && pickByKey(event)) return;
-    if (!event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+    if (!event.ctrlKey || event.altKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    // "+" needs Shift on some keyboards.
+    const action =
+      key === "+" || key === "="
+        ? () => zoomBy(zoomIn)
+        : event.shiftKey
+          ? null
+          : key === "f"
+            ? () => searchField.focus()
+            : key === "g"
+              ? () => toolbar.focusPage()
+              : key === "-"
+                ? () => zoomBy(zoomOut)
+                : key === "0"
+                  ? chooseFitWidth
+                  : null;
+    if (!action) return;
     event.preventDefault();
-    searchField.focus();
+    // Not behind a dialog or Settings.
+    if (document.querySelector("dialog[open]") || scroller.closest("[inert]")) return;
+    action();
   }
 
   // ---- Highlights (FR-03.1, FR-03.2, FR-03.5) ----
@@ -369,6 +393,7 @@
 
 <div class="pdf-view">
   <ReaderToolbar
+    bind:this={toolbar}
     {zoom}
     {page}
     total={pdf.sizes.length}
