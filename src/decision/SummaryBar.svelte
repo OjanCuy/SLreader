@@ -2,16 +2,20 @@
   SummaryBar (FR-04.5; Brief Section 8): how many papers there are, per decision, and
   per exclusion reason. Reason chips show the code, with the description as tooltip.
   Decisions always have an icon and text, never color alone.
+  Below 1100 px (`compact`) it is one button, "8 papers · 2 · 3 · 3" (include,
+  exclude, undecided), with a menu of the details (Brief Section 9, T-38).
 -->
 <script lang="ts">
   import type { Summary } from "../lib/api";
   import Icon, { type IconName } from "../lib/components/Icon.svelte";
+  import Menu, { type MenuItem } from "../lib/components/Menu.svelte";
 
   interface Props {
     summary: Summary;
+    compact?: boolean;
   }
 
-  let { summary }: Props = $props();
+  let { summary, compact = false }: Props = $props();
 
   type Tone = "neutral" | "include" | "exclude" | "undecided";
 
@@ -21,8 +25,26 @@
     { label: "Exclude", count: summary.exclude, tone: "exclude", icon: "close" },
     { label: "Undecided", count: summary.undecided, tone: "undecided", icon: "minus" },
   ]);
+
+  const short = $derived(
+    `${summary.papers} ${summary.papers === 1 ? "paper" : "papers"} · ` +
+      `${summary.include} · ${summary.exclude} · ${summary.undecided}`,
+  );
+  /** The items only show numbers; choosing one just closes the menu. */
+  const details = $derived<MenuItem[]>(
+    [
+      `Include ${summary.include}`,
+      `Exclude ${summary.exclude}`,
+      `Undecided ${summary.undecided}`,
+      ...summary.reasons.map((reason) => `${reason.code} ${reason.count}`),
+      `No reason ${summary.noReason}`,
+    ].map((label) => ({ label, onselect: () => {} })),
+  );
 </script>
 
+{#if compact}
+  <Menu label={short} items={details} />
+{:else}
 <div class="summary">
   <ul>
     {#each totals as chip (chip.label)}
@@ -46,6 +68,7 @@
     </li>
   </ul>
 </div>
+{/if}
 
 <style>
   .summary {

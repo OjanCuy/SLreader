@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -13,6 +13,12 @@ const paper = (id: string, fileName: string): api.PaperListItem => ({
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
 });
 
@@ -43,7 +49,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function show() {
-  render(WorkspacePlaceholder, {
+  render(Workspace, {
     library: {
       id: 1,
       folderPath: "C:\\reviews\\aqua",
@@ -61,12 +67,12 @@ function show() {
 
 const tab = (name: string) => screen.getByRole("tab", { name });
 const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
-const open = async (file: string) => fireEvent.click(await screen.findByRole("button", { name: file }));
+const open = async (file: string) => fireEvent.click(await screen.findByRole("button", { name: `Undecided, ${file}` }));
 
 describe("the paper's tabs (Brief Section 6, S-02)", () => {
   it("has no tabs until a paper is selected", async () => {
     show();
-    await screen.findByRole("button", { name: "a.pdf" });
+    await screen.findByRole("button", { name: "Undecided, a.pdf" });
     expect(screen.queryByRole("tab")).toBeNull();
   });
 
@@ -160,14 +166,14 @@ describe("the paper's tabs (Brief Section 6, S-02)", () => {
     mocked.listPapers.mockResolvedValue([{ ...paper("1", "a.pdf"), title: "Tilapia ponds" }, paper("2", "b.pdf")]);
     await fireEvent.input(title, { target: { value: "Tilapia ponds" } });
     await fireEvent.blur(title);
-    expect(await screen.findByRole("button", { name: "Tilapia ponds" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Undecided, Tilapia ponds" })).toBeTruthy();
   });
 
   it("shows no numbers rather than wrong ones when they cannot be read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocked.getSummary.mockRejectedValue(new Error("busy"));
     show();
-    await screen.findByRole("button", { name: "a.pdf" });
+    await screen.findByRole("button", { name: "Undecided, a.pdf" });
     await vi.waitFor(() => expect(mocked.getSummary).toHaveBeenCalled());
     expect(document.querySelector(".summary")).toBeNull();
   });

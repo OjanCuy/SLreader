@@ -133,6 +133,17 @@ pub fn set_zoom(app: &Connection, zoom: Option<f64>) -> rusqlite::Result<()> {
     write(app, ZOOM_KEY, &value)
 }
 
+const LEFT_HIDDEN_KEY: &str = "left_hidden";
+
+/// Whether the paper list is hidden (FR-08.5); shown when nothing is stored.
+pub fn left_hidden(app: &Connection) -> rusqlite::Result<bool> {
+    Ok(read(app, LEFT_HIDDEN_KEY)?.as_deref() == Some("true"))
+}
+
+pub fn set_left_hidden(app: &Connection, hidden: bool) -> rusqlite::Result<()> {
+    write(app, LEFT_HIDDEN_KEY, if hidden { "true" } else { "false" })
+}
+
 /// The remembered page mode; "normal" when none or an unknown one is stored.
 pub fn page_mode(app: &Connection) -> rusqlite::Result<PageMode> {
     Ok(match read(app, PageMode::KEY)?.as_deref() {
@@ -162,6 +173,17 @@ mod tests {
         }
         drop(app);
         assert_eq!(page_mode(&open_app_db(dir.path()).unwrap()).unwrap(), PageMode::Dark);
+    }
+
+    #[test]
+    fn the_paper_list_is_shown_until_it_is_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = open_app_db(dir.path()).unwrap();
+        assert!(!left_hidden(&app).unwrap());
+        for hidden in [true, false, true] {
+            set_left_hidden(&app, hidden).unwrap();
+            assert_eq!(left_hidden(&app).unwrap(), hidden);
+        }
     }
 
     #[test]

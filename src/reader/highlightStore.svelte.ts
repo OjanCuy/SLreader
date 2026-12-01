@@ -33,7 +33,8 @@ interface Unsaved {
 
 export type HighlightStore = ReturnType<typeof createHighlightStore>;
 
-export function createHighlightStore() {
+/** `onchanged`: a highlight was added or deleted, so a paper's count changed. */
+export function createHighlightStore({ onchanged }: { onchanged?: () => void } = {}) {
   let session = -1;
   let paperId = $state<string | null>(null);
   let status = $state<"loading" | "ready" | "error">("loading");
@@ -161,6 +162,7 @@ export function createHighlightStore() {
         highlights = [...highlights, added].sort((a, b) => a.page - b.page);
         activeId = added.id;
       }
+      onchanged?.();
       if (crossed) showToast(crossPageMessage(highlight.page));
     } catch {
       showToast(SAVE_ERROR, "error", [
@@ -265,6 +267,7 @@ export function createHighlightStore() {
     clearFailure(id);
     highlights = highlights.filter((each) => each.id !== id);
     if (activeId === id) activeId = null;
+    onchanged?.();
   }
 
   /** A click on a card: select it and show it in the PDF (FR-03.4). */

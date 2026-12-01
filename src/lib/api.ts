@@ -126,6 +126,14 @@ export interface PaperListItem {
   textStatus: "pending" | "text_ready" | "no_text";
   /** The text is being extracted in the background ("Extracting text…"). */
   extracting: boolean;
+  decision: Decision;
+  /** The code of the exclusion reason; only for an excluded paper (FR-04.3). */
+  reasonCode: string | null;
+  refNo: number | null;
+  year: number | null;
+  /** The page last read (FR-02.3). */
+  lastPage: number;
+  highlightCount: number;
 }
 
 /** Shows the system file picker for PDFs. Empty when the user cancels. */
@@ -203,6 +211,15 @@ export function getCsvDelimiter(): Promise<CsvDelimiter> {
 
 export function setCsvDelimiter(delimiter: CsvDelimiter): Promise<void> {
   return invoke("set_csv_delimiter", { delimiter });
+}
+
+/** Whether the paper list is hidden (FR-08.5). */
+export function getLeftHidden(): Promise<boolean> {
+  return invoke("get_left_hidden");
+}
+
+export function setLeftHidden(hidden: boolean): Promise<void> {
+  return invoke("set_left_hidden", { hidden });
 }
 
 /** The reader's zoom (1 is 100%), or null for "Fit width" (FR-08.5). */

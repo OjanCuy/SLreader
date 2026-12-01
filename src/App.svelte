@@ -5,7 +5,7 @@
   import ToastRegion from "./lib/components/ToastRegion.svelte";
   import { applyTheme } from "./lib/theme";
   import LibrariesScreen from "./screens/LibrariesScreen.svelte";
-  import WorkspacePlaceholder from "./screens/WorkspacePlaceholder.svelte";
+  import Workspace from "./screens/Workspace.svelte";
 
   /** The open library; the Libraries screen is shown while there is none. */
   let current = $state<LibrarySummary>();
@@ -27,7 +27,7 @@
 {#if current}
   <!-- A new session means another library: mount again so no screen state carries over. -->
   {#key current.session}
-    <WorkspacePlaceholder
+    <Workspace
       library={current}
       onswitch={(library) => (current = library)}
       onshowall={() => (current = undefined)}

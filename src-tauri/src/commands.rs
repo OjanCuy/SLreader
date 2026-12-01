@@ -942,6 +942,17 @@ pub fn set_research_questions(
     criteria::set_research_questions(conn, &text)
 }
 
+/// Whether the paper list is hidden, an app setting (FR-08.5).
+#[tauri::command(async)]
+pub fn get_left_hidden(app: State<'_, AppDb>) -> Result<bool, LibraryError> {
+    Ok(settings::left_hidden(&lock(&app.0))?)
+}
+
+#[tauri::command(async)]
+pub fn set_left_hidden(app: State<'_, AppDb>, hidden: bool) -> Result<(), LibraryError> {
+    Ok(settings::set_left_hidden(&lock(&app.0), hidden)?)
+}
+
 /// The page mode, an app setting shared by all libraries (FR-02.2).
 #[tauri::command(async)]
 pub fn get_page_mode(app: State<'_, AppDb>) -> Result<PageMode, LibraryError> {

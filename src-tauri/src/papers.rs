@@ -71,6 +71,15 @@ pub struct PaperListItem {
     pub text_status: String,
     /// Pending, and the text is expected to be extracted in this run.
     pub extracting: bool,
+    /// "undecided", "include", or "exclude" (FR-04.1).
+    pub decision: String,
+    /// The code of the exclusion reason; only for an excluded paper (FR-04.3).
+    pub reason_code: Option<String>,
+    pub ref_no: Option<i64>,
+    pub year: Option<i64>,
+    /// The page last read (FR-02.3).
+    pub last_page: i64,
+    pub highlight_count: i64,
 }
 
 /// Copies the given files into the library and creates a paper for each (FR-01.2).
@@ -512,26 +521,37 @@ pub fn list_papers(
     folder: &Path,
     still_extracting: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<PaperListItem>, LibraryError> {
-    let rows: Vec<(String, Option<String>, String, String)> = conn
-        .prepare("SELECT id, file_path, title, text_status FROM paper ORDER BY created_at, rowid")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, file_path, title, text_status)| {
-            let file_missing = file_path
-                .as_ref()
-                .is_some_and(|stored| !pdf_location(folder, stored).is_some_and(|path| path.is_file()));
-            PaperListItem {
-                extracting: text_status == "pending" && !file_missing && still_extracting(&id),
-                id,
-                file_missing,
-                file_name: file_path.as_deref().map(display_name),
-                title,
-                text_status,
-            }
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.file_path, p.title, p.text_status, p.decision,
+                CASE WHEN p.decision = 'exclude' THEN r.code END,
+                p.ref_no, p.year, p.last_page,
+                (SELECT count(*) FROM highlight h WHERE h.paper_id = p.id)
+         FROM paper p LEFT JOIN exclusion_reason r ON r.id = p.exclusion_reason_id
+         ORDER BY p.created_at, p.rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let id: String = r.get(0)?;
+        let file_path: Option<String> = r.get(1)?;
+        let text_status: String = r.get(3)?;
+        let file_missing = file_path
+            .as_ref()
+            .is_some_and(|stored| !pdf_location(folder, stored).is_some_and(|path| path.is_file()));
+        Ok(PaperListItem {
+            extracting: text_status == "pending" && !file_missing && still_extracting(&id),
+            id,
+            file_missing,
+            file_name: file_path.as_deref().map(display_name),
+            title: r.get(2)?,
+            text_status,
+            decision: r.get(4)?,
+            reason_code: r.get(5)?,
+            ref_no: r.get(6)?,
+            year: r.get(7)?,
+            last_page: r.get(8)?,
+            highlight_count: r.get(9)?,
         })
-        .collect())
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]
@@ -539,6 +559,33 @@ mod tests {
     use super::*;
     use crate::db::library::create_library;
     use ImportOutcome::*;
+
+    #[test]
+    fn the_list_tells_each_papers_decision_reason_metadata_page_and_highlights() {
+        let setup = setup();
+        let conn = &setup.conn;
+        conn.execute("INSERT INTO exclusion_reason (id, code, label, sort_order) VALUES ('r', 'E3', 'x', 0)", [])
+            .unwrap();
+        // The include keeps its reason, which does not count (FR-04.3).
+        conn.execute_batch(
+            "INSERT INTO paper (id, created_at, decision, exclusion_reason_id, ref_no, year, last_page)
+               VALUES ('a', '1', 'exclude', 'r', 46, 2021, 3);
+             INSERT INTO paper (id, created_at, decision, exclusion_reason_id) VALUES ('b', '2', 'include', 'r');
+             INSERT INTO highlight (paper_id, page, highlight_category_id, text, rects)
+               SELECT 'a', 1, id, 't', '[]' FROM highlight_category;",
+        )
+        .unwrap();
+
+        let listed = list_papers(conn, &setup.library, &|_| false).unwrap();
+        let told: Vec<_> = listed
+            .iter()
+            .map(|p| (p.decision.as_str(), p.reason_code.as_deref(), p.ref_no, p.year, p.last_page, p.highlight_count))
+            .collect();
+        assert_eq!(
+            told,
+            [("exclude", Some("E3"), Some(46), Some(2021), 3, 4), ("include", None, None, None, 1, 0)]
+        );
+    }
 
     const PDF: &[u8] = b"%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n";
 

@@ -7,7 +7,7 @@ import type { FileDrag, ImportReport, LibrarySummary } from "../lib/api";
 import { dismissToast, toasts } from "../lib/components/toasts.svelte";
 import ToastRegion from "../lib/components/ToastRegion.svelte";
 import { importMessages } from "../lib/importTexts";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -43,6 +43,12 @@ const paper = (over: Partial<api.PaperListItem> = {}): api.PaperListItem => ({
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
   ...over,
 });
@@ -67,7 +73,7 @@ afterEach(() => {
 });
 
 async function show(over: Partial<LibrarySummary> = {}) {
-  render(WorkspacePlaceholder, { library: library(over), onswitch: vi.fn(), onshowall: vi.fn() });
+  render(Workspace, { library: library(over), onswitch: vi.fn(), onshowall: vi.fn() });
   await vi.waitFor(() => expect(mocked.listPapers).toHaveBeenCalledWith(7));
 }
 
@@ -182,7 +188,7 @@ describe("identical PDFs", () => {
   async function uploadIdentical() {
     mocked.pickPdfs.mockResolvedValue(["C:\\d\\copy.pdf"]);
     mocked.importPdfs.mockResolvedValueOnce(report(["copy.pdf", "identical"]));
-    const view = render(WorkspacePlaceholder, {
+    const view = render(Workspace, {
       library: library(),
       onswitch: vi.fn(),
       onshowall: vi.fn(),
@@ -267,9 +273,9 @@ describe("opening a paper (T-16)", () => {
     await show();
     expect(await screen.findByText("Select a paper from the list.")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "b.pdf" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Undecided, b.pdf" }));
     expect(mocked.readPaperPdf).toHaveBeenCalledWith(7, "2");
-    expect(screen.getByRole("button", { name: "b.pdf" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Undecided, b.pdf" }).getAttribute("aria-current")).toBe("true");
     expect(screen.getByText("Loading PDF…")).toBeTruthy();
   });
 });

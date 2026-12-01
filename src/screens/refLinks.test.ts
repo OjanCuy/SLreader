@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { dismissToast, toasts } from "../lib/components/toasts.svelte";
 import { linkedNumbers, offerMessage, renumberLinks, updatedMessage } from "../lib/refLinks";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -15,6 +15,12 @@ const paper = (id: string, fileName: string): api.PaperListItem => ({
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
 });
 
@@ -64,7 +70,7 @@ const refNo = () => screen.getByLabelText("Reference No") as HTMLInputElement;
 const link = (name: string) => screen.queryByRole("button", { name });
 
 async function open(file = "a.pdf") {
-  render(WorkspacePlaceholder, {
+  render(Workspace, {
     library: {
       id: 1,
       folderPath: "C:\\reviews\\aqua",
@@ -78,7 +84,7 @@ async function open(file = "a.pdf") {
     onswitch: vi.fn(),
     onshowall: vi.fn(),
   });
-  await fireEvent.click(await screen.findByRole("button", { name: file }));
+  await fireEvent.click(await screen.findByRole("button", { name: `Undecided, ${file}` }));
   await screen.findByLabelText("Assessment notes");
 }
 
@@ -119,7 +125,7 @@ describe("following a link (FR-05.5)", () => {
     await fireEvent.click(link("[#99]")!);
     await vi.waitFor(() => expect(note().value).toBe(""));
     expect(mocked.paperForRefNo).toHaveBeenCalledExactlyOnceWith(7, 99);
-    expect(screen.getByRole("button", { name: "b.pdf" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Undecided, b.pdf" }).getAttribute("aria-current")).toBe("true");
   });
 
   it("says when no paper has the number", async () => {
@@ -188,7 +194,7 @@ describe("a changed reference number (PRD Section 8)", () => {
     await fireEvent.input(refNo(), { target: { value: "5" } });
     await fireEvent.input(refNo(), { target: { value: "12" } });
     await fireEvent.blur(refNo());
-    await fireEvent.click(screen.getByRole("button", { name: "b.pdf" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Undecided, b.pdf" }));
     await vi.waitFor(() => expect(refNo().value).toBe(""));
     await renumber("3");
     await vi.waitFor(() => expect(mocked.setMetadata).toHaveBeenCalledWith(7, "2", expect.anything()));

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { dismissToast, toasts } from "../lib/components/toasts.svelte";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -14,6 +14,12 @@ const paper: api.PaperListItem = {
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
 };
 
@@ -44,7 +50,7 @@ afterEach(() => {
 const messages = () => toasts.map((toast) => toast.message);
 
 function show(problem: api.LibrarySummary["problem"] = null) {
-  render(WorkspacePlaceholder, {
+  render(Workspace, {
     library: {
       id: 1,
       folderPath: "C:\\reviews\\aqua",
@@ -62,7 +68,7 @@ function show(problem: api.LibrarySummary["problem"] = null) {
 
 /** Opens the Export menu once the paper list is read, and returns the item. */
 async function exportItem(papers = true, item = /Decisions \(CSV\)/) {
-  if (papers) await screen.findByRole("button", { name: "a.pdf" });
+  if (papers) await screen.findByRole("button", { name: "Undecided, a.pdf" });
   else await screen.findByText("No papers yet.");
   await fireEvent.click(screen.getByRole("button", { name: "Export" }));
   return screen.getByRole("menuitem", { name: item }) as HTMLButtonElement;
@@ -115,7 +121,7 @@ describe("exporting the decisions (FR-06.1)", () => {
     mocked.setAssessmentNote.mockImplementation(async () => void order.push("saved"));
     mocked.exportDecisions.mockImplementation(async () => (order.push("exported"), null));
     show();
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     await fireEvent.input(await screen.findByLabelText("Assessment notes"), { target: { value: "n" } });
     await fireEvent.click(await exportItem());
     await vi.waitFor(() => expect(order).toEqual(["saved", "exported"]));
@@ -124,7 +130,7 @@ describe("exporting the decisions (FR-06.1)", () => {
   it("does not export while a change could not be saved", async () => {
     mocked.setAssessmentNote.mockRejectedValue(new Error("disk full"));
     show();
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     await fireEvent.input(await screen.findByLabelText("Assessment notes"), { target: { value: "n" } });
     await fireEvent.click(await exportItem());
     await vi.waitFor(() =>
@@ -180,7 +186,7 @@ describe("exporting the extraction (FR-06.2)", () => {
     mocked.setAssessmentNote.mockImplementation(async () => void order.push("saved"));
     mocked.exportExtraction.mockImplementation(async () => (order.push("exported"), null));
     show();
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     await fireEvent.input(await screen.findByLabelText("Assessment notes"), { target: { value: "n" } });
     await fireEvent.click(await extractionItem());
     await vi.waitFor(() => expect(order).toEqual(["saved", "exported"]));
@@ -240,7 +246,7 @@ describe("exporting the highlights and notes (FR-06.3)", () => {
   it("does not export while a change could not be saved", async () => {
     mocked.setAssessmentNote.mockRejectedValue(new Error("disk full"));
     show();
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     await fireEvent.input(await screen.findByLabelText("Assessment notes"), { target: { value: "n" } });
     await fireEvent.click(await markdownItem());
     await vi.waitFor(() =>
@@ -257,7 +263,7 @@ describe("the CSV separator (FR-08.3)", () => {
     mocked.getTheme.mockResolvedValue("system");
     mocked.setCsvDelimiter.mockRejectedValue(new Error("disk full"));
     show();
-    await screen.findByRole("button", { name: "a.pdf" });
+    await screen.findByRole("button", { name: "Undecided, a.pdf" });
     await fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     // The section in Settings, not the Export menu of the workspace behind it.
     const sections = within(screen.getByRole("navigation", { name: "Settings" }));

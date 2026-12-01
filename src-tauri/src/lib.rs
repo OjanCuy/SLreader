@@ -147,6 +147,8 @@ pub fn run() {
             commands::get_csv_delimiter,
             commands::set_csv_delimiter,
             commands::get_zoom,
+            commands::get_left_hidden,
+            commands::set_left_hidden,
             commands::set_zoom,
         ])
         .run(tauri::generate_context!())

@@ -44,6 +44,8 @@
     readOnly: boolean;
     /** A file was attached: the paper list should refresh. */
     onattached: () => void;
+    /** The last read page of a paper was saved. */
+    onpagesaved?: (paperId: string, page: number) => void;
     /** The highlights of the open paper, shared with the Highlights tab. */
     store?: HighlightStore;
   }
@@ -53,6 +55,7 @@
     paperId,
     readOnly,
     onattached,
+    onpagesaved,
     store = createHighlightStore(),
   }: Props = $props();
 
@@ -153,7 +156,9 @@
     const ofSession = session;
     const writable = !readOnly;
     const saver = createPageSaver(async (page) => {
-      if (writable) await saveLastPage(ofSession, id, page);
+      if (!writable) return;
+      await saveLastPage(ofSession, id, page);
+      onpagesaved?.(id, page);
     });
     const tried = password;
     password = undefined;

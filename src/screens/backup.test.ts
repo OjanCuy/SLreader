@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { dismissToast, toasts } from "../lib/components/toasts.svelte";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -14,6 +14,12 @@ const paper: api.PaperListItem = {
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
 };
 
@@ -69,12 +75,12 @@ const messages = () => toasts.map((toast) => toast.message);
 
 function show(problem: api.LibrarySummary["problem"] = null) {
   const onswitch = vi.fn();
-  render(WorkspacePlaceholder, { library: library(problem), onswitch, onshowall: vi.fn() });
+  render(Workspace, { library: library(problem), onswitch, onshowall: vi.fn() });
   return { onswitch };
 }
 
 async function menuItem(name: RegExp) {
-  await screen.findByRole("button", { name: "a.pdf" });
+  await screen.findByRole("button", { name: "Undecided, a.pdf" });
   await fireEvent.click(screen.getByRole("button", { name: "Export" }));
   return screen.getByRole("menuitem", { name }) as HTMLButtonElement;
 }
@@ -209,7 +215,7 @@ describe("restoring into the open library (FR-07.2)", () => {
     mocked.setAssessmentNote.mockImplementation(async () => void order.push("saved"));
     mocked.pickBackup.mockImplementation(async () => (order.push("picked"), null));
     show();
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     await fireEvent.input(await screen.findByLabelText("Assessment notes"), { target: { value: "n" } });
     await fireEvent.click(await restoreItem());
     await vi.waitFor(() => expect(order).toEqual(["saved", "picked"]));

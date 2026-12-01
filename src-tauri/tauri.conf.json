@@ -14,7 +14,9 @@
       {
         "title": "SLReader",
         "width": 1280,
-        "height": 800
+        "height": 800,
+        "minWidth": 480,
+        "minHeight": 600
       }
     ],
     "security": {

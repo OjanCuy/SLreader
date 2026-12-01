@@ -347,6 +347,15 @@
     if (picking && (window.getSelection()?.isCollapsed ?? true)) picking = null;
   }
 
+  // In the stacked layout the whole screen scrolls too, which moves the selection.
+  $effect(() => {
+    const follow = (event: Event) => {
+      if (picking && event.target !== scroller) checkSelection();
+    };
+    document.addEventListener("scroll", follow, true);
+    return () => document.removeEventListener("scroll", follow, true);
+  });
+
   function onscroll() {
     scrollTop = scroller.scrollTop;
     // Follow the selection; it is gone when its page is no longer drawn.
@@ -441,6 +450,8 @@
     /* Always shown, so "Fit width" does not flip between two widths as it appears. */
     overflow-y: scroll;
     overflow-x: auto;
+    /* The wheel over the PDF stays in the PDF (Brief Section 9). */
+    overscroll-behavior: contain;
     background: var(--surface-sunken);
   }
 

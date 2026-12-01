@@ -1,12 +1,17 @@
 <!--
-  Temporary: the open library with its paper list on the left, the reader (T-16) in
-  the middle, and the Decision and Highlights tabs on the right, under the start of
-  the S-02 top bar. The real Workspace layout comes with T-38.
+  S-02 Workspace (Brief Section 6 and 9): the top bar, the paper list on the left, the
+  reader in the middle, and the Decision and Highlights tabs on the right. The paper
+  list can be hidden, which is remembered (FR-08.5).
+  Below 1100 px the layout is stacked: the list is a drawer over the reader (closed at
+  first), the tabs are below the reader, and DetailsBar keeps the status in view. Both
+  layouts use the same elements, so the reader keeps its place when the window is
+  resized.
   App.svelte mounts it again for every opened library, so no state carries over.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import DecisionPanel from "../decision/DecisionPanel.svelte";
+  import DetailsBar from "../decision/DetailsBar.svelte";
   import { createDecisionStore } from "../decision/decisionStore.svelte";
   import SummaryBar from "../decision/SummaryBar.svelte";
   import {
@@ -17,6 +22,7 @@
     exportDecisions,
     exportExtraction,
     exportMarkdown,
+    getLeftHidden,
     getSummary,
     importPdfs,
     listExtractionTags,
@@ -27,6 +33,7 @@
     pickBackup,
     pickPdfs,
     restoreBackup,
+    setLeftHidden,
     updateNoteLinks,
     type FileExport,
     type LibraryError,
@@ -45,11 +52,9 @@
   } from "../lib/backupTexts";
   import Button from "../lib/components/Button.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
-  import Icon from "../lib/components/Icon.svelte";
   import IconButton from "../lib/components/IconButton.svelte";
   import InlineBanner from "../lib/components/InlineBanner.svelte";
-  import Menu from "../lib/components/Menu.svelte";
-  import ProgressBar from "../lib/components/ProgressBar.svelte";
+  import Menu, { type MenuItem } from "../lib/components/Menu.svelte";
   import TabBar, { tabId, tabPanelId } from "../lib/components/TabBar.svelte";
   import { dismissToast, showToast } from "../lib/components/toasts.svelte";
   import { ADD_ANYWAY, identicalMessage, importMessages, SKIP } from "../lib/importTexts";
@@ -84,6 +89,8 @@
   import DropZone from "./DropZone.svelte";
   import ImportReferencesDialog from "./ImportReferencesDialog.svelte";
   import LibrarySwitcher from "./LibrarySwitcher.svelte";
+  import PaperList from "./PaperList.svelte";
+  import { BACK_TO_PDF, HIDE_LIST, SHOW_LIST } from "./paperListTexts";
   import RenumberLinksDialog from "./RenumberLinksDialog.svelte";
   import RestoreBackupDialog from "./RestoreBackupDialog.svelte";
 
@@ -105,9 +112,10 @@
   let selected = $state<string | null>(null);
   const selectedPaper = $derived(papers?.find((paper) => paper.id === selected));
   /** Shared by the reader and the Highlights tab. */
-  const highlights = createHighlightStore();
+  const highlights = createHighlightStore({ onchanged: () => refresh() });
   const decisions = createDecisionStore({
-    onsaved: () => refreshSummary(),
+    // The list shows the decision and reason too.
+    onsaved: () => refresh(),
     onmetadatasaved: () => refresh(),
     onrenumbered: (from, to) => offerRenumber(from, to),
   });
@@ -138,6 +146,91 @@
   let confirming = $state<PaperListItem | null>(null);
   let deleting = $state(false);
   let importingReferences = $state(false);
+
+  // ---- Layout (Brief Section 9) ----
+
+  /** Below 1100 px: the stacked layout. */
+  let compact = $state(false);
+  /** The paper list is hidden in the wide layout; remembered (FR-08.5). */
+  let listHidden = $state(false);
+  /** The user's choice wins over a stored one that arrives late. */
+  let listChosen = false;
+  /** The drawer of the stacked layout; closed at first and not remembered. */
+  let drawerOpen = $state(false);
+  const listShown = $derived(compact ? drawerOpen : !listHidden);
+  let scroller = $state<HTMLElement>();
+  let panel = $state<HTMLElement>();
+  let reading = $state<HTMLElement>();
+  let toggle = $state<HTMLElement>();
+
+  function toggleList() {
+    if (compact) {
+      drawerOpen = !drawerOpen;
+      return;
+    }
+    listChosen = true;
+    listHidden = !listHidden;
+    setLeftHidden(listHidden)?.catch((failure) =>
+      console.error("The paper list setting was not saved", failure),
+    );
+  }
+
+  function closeDrawer() {
+    drawerOpen = false;
+    toggle?.querySelector("button")?.focus();
+  }
+
+  function selectPaper(id: string) {
+    selected = id;
+    // The drawer covers the reader, which now shows this paper.
+    if (drawerOpen) closeDrawer();
+  }
+
+  /** "Details ↓": to the tabs below the reader. */
+  function showDetails() {
+    panel?.scrollIntoView?.();
+    panel?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  }
+
+  /** "↑ Back to PDF". */
+  function backToPdf() {
+    if (scroller) scroller.scrollTop = 0;
+    reading?.querySelector<HTMLElement>(".bar button")?.focus();
+  }
+
+  // A highlight chosen below the reader is shown in the PDF above (FR-03.4).
+  $effect(() => {
+    if (highlights.jump && scroller && untrack(() => compact)) scroller.scrollTop = 0;
+  });
+
+  const reasonCode = $derived.by(() => {
+    const screening = decisions.screening;
+    if (screening?.decision !== "exclude") return null;
+    return decisions.reasons.find((each) => each.id === screening.exclusionReasonId)?.code ?? null;
+  });
+
+  onMount(() => {
+    const query = window.matchMedia?.("(max-width: 1099.98px)");
+    if (!query) return;
+    const follow = () => {
+      compact = query.matches;
+      drawerOpen = false;
+      // The wide layout does not scroll as a whole.
+      if (!compact && scroller) scroller.scrollTop = 0;
+    };
+    follow();
+    query.addEventListener("change", follow);
+    return () => query.removeEventListener("change", follow);
+  });
+
+  onMount(async () => {
+    try {
+      const stored = await getLeftHidden();
+      if (!listChosen) listHidden = stored === true;
+    } catch (failure) {
+      console.error("The paper list setting could not be read", failure);
+    }
+  });
 
   /** Open toasts with a question or "Try again"; they belong to this library only. */
   const questions: number[] = [];
@@ -385,7 +478,8 @@
       highlights.refreshTags(),
       highlights.refreshCategories(),
       refreshHasTags(),
-      refreshSummary(),
+      // Also the reason codes of the list.
+      refresh(),
     ]);
   }
 
@@ -403,13 +497,22 @@
     }
   }
 
+  let listRequest = 0;
+
+  /** Reads the list and the summary again; an older answer never wins. */
   async function refresh() {
     refreshSummary();
+    const request = ++listRequest;
     try {
-      papers = await listPapers(session);
+      const listed = await listPapers(session);
+      if (request === listRequest) papers = listed;
     } catch (failure) {
-      showToast(libraryErrorMessage(failure, "load"), "error");
+      if (request === listRequest) showToast(libraryErrorMessage(failure, "load"), "error");
     }
+  }
+
+  function showPage(paperId: string, page: number) {
+    papers = papers?.map((paper) => (paper.id === paperId ? { ...paper, lastPage: page } : paper)) ?? null;
   }
 
   async function importPaths(paths: string[]) {
@@ -475,6 +578,30 @@
       showToast(libraryErrorMessage(failure, "load"), "error");
     }
   }
+  const exportItems = $derived<MenuItem[]>([
+    {
+      label: DECISIONS_ITEM,
+      disabled: noPapers !== undefined,
+      hint: noPapers,
+      onselect: () => runExport(fileExport(csv(exportDecisions), false), false),
+    },
+    {
+      label: EXTRACTION_ITEM,
+      disabled: noExtraction !== undefined,
+      hint: noExtraction,
+      onselect: () => runExport(fileExport(csv(exportExtraction), true), true),
+    },
+    {
+      label: MARKDOWN_ITEM,
+      disabled: noPapers !== undefined,
+      hint: noPapers,
+      onselect: () => runExport(markdownExport, true),
+    },
+    { separator: true },
+    // Also without papers: the criteria and tags are worth keeping.
+    { label: BACKUP_ITEM, onselect: () => runExport(fileExport(exportBackup, true), true) },
+    { label: RESTORE_ITEM, disabled: problem?.readOnly, onselect: startRestore },
+  ]);
 </script>
 
 {#snippet uploadButton()}
@@ -489,133 +616,153 @@
   </Button>
 {/snippet}
 
-<div class="workspace" inert={settingsSection !== null}>
+<div class="workspace" class:compact inert={settingsSection !== null}>
   <header>
-    <LibrarySwitcher current={library} {onswitch} {onshowall} />
-    {#if summary}<SummaryBar {summary} />{/if}
+    <div class="start">
+      <span bind:this={toggle}>
+        <IconButton
+          icon="panel"
+          label={listShown ? HIDE_LIST : SHOW_LIST}
+          aria-expanded={listShown}
+          aria-controls="paper-list"
+          onclick={toggleList}
+        />
+      </span>
+      <LibrarySwitcher current={library} {onswitch} {onshowall} />
+    </div>
+    {#if summary}<SummaryBar {summary} {compact} />{/if}
     <div class="actions">
-      {@render uploadButton()}
-      <Button disabled={problem?.readOnly} onclick={() => (importingReferences = true)}>
-        Import references
-      </Button>
+      {#if compact}
+        <IconButton
+          icon="upload"
+          label="Upload PDF"
+          disabled={problem?.readOnly || importing}
+          onclick={upload}
+        />
+        <IconButton
+          icon="import"
+          label="Import references"
+          disabled={problem?.readOnly}
+          onclick={() => (importingReferences = true)}
+        />
+      {:else}
+        {@render uploadButton()}
+        <Button disabled={problem?.readOnly} onclick={() => (importingReferences = true)}>
+          Import references
+        </Button>
+      {/if}
       <Menu
         label="Export"
+        icon={compact ? "download" : undefined}
+        iconOnly={compact}
         align="end"
         disabled={papers === null}
-        items={[
-          {
-            label: DECISIONS_ITEM,
-            disabled: noPapers !== undefined,
-            hint: noPapers,
-            onselect: () => runExport(fileExport(csv(exportDecisions), false), false),
-          },
-          {
-            label: EXTRACTION_ITEM,
-            disabled: noExtraction !== undefined,
-            hint: noExtraction,
-            onselect: () => runExport(fileExport(csv(exportExtraction), true), true),
-          },
-          {
-            label: MARKDOWN_ITEM,
-            disabled: noPapers !== undefined,
-            hint: noPapers,
-            onselect: () => runExport(markdownExport, true),
-          },
-          { separator: true },
-          // Also without papers: the criteria and tags are worth keeping.
-          { label: BACKUP_ITEM, onselect: () => runExport(fileExport(exportBackup, true), true) },
-          { label: RESTORE_ITEM, disabled: problem?.readOnly, onselect: startRestore },
-        ]}
+        items={exportItems}
       />
       <IconButton icon="settings" label="Settings" onclick={() => openSettings()} />
     </div>
   </header>
 
-  <div class="body" class:with-panel={selectedPaper}>
-    <nav aria-label="Papers">
-      <h1>{libraryTitle(library)}</h1>
-      {#if problem?.readOnly}
-        <InlineBanner tone="warning" title={problem.message} />
-      {/if}
-      {#if library.cloudSynced}
-        <InlineBanner tone="warning" title={CLOUD_WARNING} />
-      {/if}
+  <!-- Above the panels, so that they are seen also when the paper list is hidden. -->
+  <div class="notices">
+    {#if problem?.readOnly}
+      <InlineBanner tone="warning" title={problem.message} />
+    {/if}
+    {#if library.cloudSynced}
+      <InlineBanner tone="warning" title={CLOUD_WARNING} />
+    {/if}
+  </div>
 
+  <div class="frame" class:no-list={!listShown}>
+    {#if compact && drawerOpen}
+      <!-- A click next to the drawer closes it; the keyboard has Esc and the toggle. -->
+      <div class="scrim" role="presentation" onclick={closeDrawer}></div>
+    {/if}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <nav
+      id="paper-list"
+      aria-label="Papers"
+      hidden={!listShown}
+      onkeydown={(event) => {
+        if (!compact || event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        closeDrawer();
+      }}
+    >
+      <h1>{libraryTitle(library)}</h1>
       {#if papers !== null && papers.length > 0}
-        <ul>
-          {#each papers as paper (paper.id)}
-            <li class:selected={paper.id === selected}>
-              <button
-                class="name"
-                aria-current={paper.id === selected ? "true" : undefined}
-                onclick={() => (selected = paper.id)}
-              >
-                {paper.title || paper.fileName}
-              </button>
-              {#if paper.extracting}
-                <ProgressBar label="Extracting text…" indeterminate />
-              {/if}
-              {#if paper.fileMissing}
-                <span class="missing"><Icon name="error" />PDF file is missing.</span>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+        <PaperList {papers} {selected} onselect={selectPaper} />
       {/if}
     </nav>
 
-    <main>
-      {#if papers === null}
-        <!-- Loading: the list is short and local, so nothing is shown meanwhile. -->
-      {:else if papers.length === 0}
-        <EmptyState title="No papers yet.">
-          {#snippet action()}
-            <div class="empty-action">
-              {@render uploadButton()}
-              {#if !problem?.readOnly}<span>or drop PDF files here</span>{/if}
-            </div>
-          {/snippet}
-        </EmptyState>
-      {:else}
-        <Reader
-          {session}
-          paperId={selected}
-          readOnly={problem?.readOnly ?? false}
-          onattached={refresh}
-          store={highlights}
-        />
-      {/if}
-    </main>
-
-    {#if selectedPaper}
-      <aside>
-        <TabBar tabs={TABS} bind:value={tab} prefix="paper" />
-        <div
-          class="tab-panel"
-          role="tabpanel"
-          id={tabPanelId("paper")}
-          aria-labelledby={tabId("paper", tab)}
-        >
-          {#if tab === "decision"}
-            <DecisionPanel
-              store={decisions}
-              name={selectedPaper.fileName ?? selectedPaper.title}
-              readOnly={problem?.readOnly ?? false}
-              ondelete={() => (confirming = selectedPaper)}
-              onsettings={() => openSettings("exclusion")}
-              onopenref={openReference}
-            />
+    <div class="content" class:with-panel={selectedPaper} bind:this={scroller}>
+      <div class="reading" bind:this={reading}>
+        <main>
+          {#if papers === null}
+            <!-- Loading: the list is short and local, so nothing is shown meanwhile. -->
+          {:else if papers.length === 0}
+            <EmptyState title="No papers yet.">
+              {#snippet action()}
+                <div class="empty-action">
+                  {@render uploadButton()}
+                  {#if !problem?.readOnly}<span>or drop PDF files here</span>{/if}
+                </div>
+              {/snippet}
+            </EmptyState>
           {:else}
-            <HighlightsPanel
-              store={highlights}
+            <Reader
+              {session}
+              paperId={selected}
               readOnly={problem?.readOnly ?? false}
-              onsettings={() => openSettings("tag")}
-              onopenref={openReference}
+              onattached={refresh}
+              onpagesaved={showPage}
+              store={highlights}
             />
           {/if}
-        </div>
-      </aside>
-    {/if}
+        </main>
+        {#if compact && selectedPaper}
+          <DetailsBar
+            decision={decisions.screening?.decision ?? null}
+            {reasonCode}
+            highlights={highlights.status === "ready" ? highlights.highlights.length : null}
+            ondetails={showDetails}
+          />
+        {/if}
+      </div>
+
+      {#if selectedPaper}
+        <aside bind:this={panel}>
+          {#if compact}
+            <div class="back"><Button variant="ghost" onclick={backToPdf}>{BACK_TO_PDF}</Button></div>
+          {/if}
+          <TabBar tabs={TABS} bind:value={tab} prefix="paper" />
+          <div
+            class="tab-panel"
+            role="tabpanel"
+            id={tabPanelId("paper")}
+            aria-labelledby={tabId("paper", tab)}
+          >
+            {#if tab === "decision"}
+              <DecisionPanel
+                store={decisions}
+                name={selectedPaper.fileName ?? selectedPaper.title}
+                readOnly={problem?.readOnly ?? false}
+                ondelete={() => (confirming = selectedPaper)}
+                onsettings={() => openSettings("exclusion")}
+                onopenref={openReference}
+              />
+            {:else}
+              <HighlightsPanel
+                store={highlights}
+                readOnly={problem?.readOnly ?? false}
+                onsettings={() => openSettings("tag")}
+                onopenref={openReference}
+              />
+            {/if}
+          </div>
+        </aside>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -672,19 +819,84 @@
 <style>
   .workspace {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     height: 100vh;
   }
 
-  .body {
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--panel-padding);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .start,
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .notices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .frame {
+    position: relative;
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
 
-  /* The right panel narrows before the reader gets too small; T-38 adds the stacked mode. */
-  .body.with-panel {
-    grid-template-columns: 260px minmax(0, 1fr) clamp(240px, 30vw, 380px);
+  .frame.no-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    padding: var(--space-4) var(--panel-padding);
+    overflow-y: auto;
+    border-right: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  nav[hidden] {
+    display: none;
+  }
+
+  .content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .content.with-panel {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+
+  .reading {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
   }
 
   aside {
@@ -701,34 +913,69 @@
     overflow-y: auto;
   }
 
-  nav {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-height: 0;
-    padding: var(--space-4) var(--panel-padding);
+  @media (min-width: 1440px) {
+    .frame {
+      grid-template-columns: 280px minmax(0, 1fr);
+    }
+
+    .frame.no-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .content.with-panel {
+      grid-template-columns: minmax(0, 1fr) 420px;
+    }
+  }
+
+  /* Stacked (below 1100 px): one column that scrolls down to the tabs. */
+  .compact .frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .compact nav {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    /* Below menus, popovers, and toasts; above the reader. */
+    z-index: 5;
+    width: min(280px, 85vw);
+    box-shadow: var(--shadow-float);
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: color-mix(in srgb, var(--surface-sunken) 75%, transparent);
+  }
+
+  .compact .content {
+    display: block;
     overflow-y: auto;
-    border-right: 1px solid var(--border-subtle);
-    background: var(--surface-panel);
   }
 
-  main {
-    min-width: 0;
-    min-height: 0;
+  /* The reader fills the window below the top bar. */
+  .compact .reading {
+    height: 100%;
   }
 
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-2) var(--panel-padding);
-    border-bottom: 1px solid var(--border-subtle);
+  /* As tall as the view, so that "Details ↓" can bring its top to the top. */
+  .compact aside {
+    min-height: 100%;
+    border-top: 1px solid var(--border-subtle);
+    border-left: 0;
   }
 
-  .actions {
-    display: flex;
-    gap: var(--space-2);
+  .compact .tab-panel {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    overflow-y: visible;
+  }
+
+  .back {
+    padding: var(--space-1) var(--panel-padding) 0;
   }
 
   h1 {
@@ -743,55 +990,5 @@
     align-items: center;
     gap: var(--space-2);
     color: var(--text-secondary);
-  }
-
-  ul {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    border-top: 1px solid var(--border-subtle);
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-1) var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  li.selected {
-    background: var(--accent-subtle);
-  }
-
-  .name {
-    padding: var(--space-1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-primary);
-    font: var(--type-paper-list);
-    text-align: left;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-  }
-
-  .name:hover {
-    text-decoration: underline;
-  }
-
-  .name:focus-visible {
-    outline: var(--focus-ring-width) solid var(--focus-ring);
-  }
-
-  .missing {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--status-error);
-    font: var(--type-caption);
   }
 </style>

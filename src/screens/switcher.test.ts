@@ -50,6 +50,12 @@ beforeEach(() => {
       title: "",
       fileMissing: false,
       textStatus: "text_ready",
+      decision: "undecided",
+      reasonCode: null,
+      refNo: null,
+      year: null,
+      lastPage: 1,
+      highlightCount: 0,
       extracting: false,
     },
   ]);

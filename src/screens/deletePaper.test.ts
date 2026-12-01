@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { dismissToast, toasts } from "../lib/components/toasts.svelte";
-import WorkspacePlaceholder from "./WorkspacePlaceholder.svelte";
+import Workspace from "./Workspace.svelte";
 
 vi.mock("../lib/api");
 const mocked = vi.mocked(api);
@@ -14,6 +14,12 @@ const paper = (id: string, fileName: string): api.PaperListItem => ({
   title: "",
   fileMissing: false,
   textStatus: "text_ready",
+  decision: "undecided",
+  reasonCode: null,
+  refNo: null,
+  year: null,
+  lastPage: 1,
+  highlightCount: 0,
   extracting: false,
 });
 
@@ -39,7 +45,7 @@ afterEach(() => {
 });
 
 function show(problem: api.LibrarySummary["problem"] = null) {
-  render(WorkspacePlaceholder, {
+  render(Workspace, {
     library: {
       id: 1,
       folderPath: "C:\\reviews\\aqua",
@@ -60,7 +66,7 @@ const deleteButton = () => screen.queryByRole("button", { name: "Delete paper" }
 /** Selects a.pdf and clicks "Delete paper"; returns the dialog. */
 async function askToDelete() {
   show();
-  await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
   await fireEvent.click(deleteButton()!);
   return screen.getByRole("dialog", { name: "Delete paper?" });
 }
@@ -68,13 +74,13 @@ async function askToDelete() {
 describe("deleting a paper (FR-01.7)", () => {
   it("offers Delete paper only when a paper is selected", async () => {
     show();
-    await screen.findByRole("button", { name: "a.pdf" });
+    await screen.findByRole("button", { name: "Undecided, a.pdf" });
     expect(deleteButton()).toBeNull();
   });
 
   it("offers nothing in a read-only library", async () => {
     show("newer_version");
-    await fireEvent.click(await screen.findByRole("button", { name: "a.pdf" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Undecided, a.pdf" }));
     expect(deleteButton()).toBeNull();
   });
 
@@ -99,7 +105,7 @@ describe("deleting a paper (FR-01.7)", () => {
     await fireEvent.click(within(dialog).getByRole("button", { name: "Delete paper" }));
     expect(await screen.findByText("Select a paper from the list.")).toBeTruthy();
     expect(mocked.deletePaper).toHaveBeenCalledExactlyOnceWith(7, "1");
-    expect(screen.queryByRole("button", { name: "a.pdf" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undecided, a.pdf" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(deleteButton()).toBeNull();
   });
@@ -113,6 +119,6 @@ describe("deleting a paper (FR-01.7)", () => {
       expect(toasts.map((toast) => toast.message)).toEqual(["Something went wrong. Try again."]),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "a.pdf" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undecided, a.pdf" })).toBeTruthy();
   });
 });
