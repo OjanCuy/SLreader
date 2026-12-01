@@ -16,6 +16,9 @@ pub mod settings;
 pub mod sync;
 pub mod text;
 
+#[cfg(test)]
+mod guardrail_tests;
+
 use std::sync::Mutex;
 
 use serde::Serialize;
