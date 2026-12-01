@@ -166,4 +166,10 @@
   .warning {
     color: var(--status-warning);
   }
+
+  /* The text wraps beside its icon, not below it. */
+  .problem > span {
+    /* The icon and the gap take the rest of the line. */
+    max-width: calc(100% - var(--space-6));
+  }
 </style>

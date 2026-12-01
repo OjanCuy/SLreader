@@ -90,7 +90,7 @@
   import ImportReferencesDialog from "./ImportReferencesDialog.svelte";
   import LibrarySwitcher from "./LibrarySwitcher.svelte";
   import PaperList from "./PaperList.svelte";
-  import { BACK_TO_PDF, HIDE_LIST, SHOW_LIST } from "./paperListTexts";
+  import { BACK_TO_PDF, HIDE_LIST, SHOW_LIST, SPOKEN } from "./paperListTexts";
   import RenumberLinksDialog from "./RenumberLinksDialog.svelte";
   import RestoreBackupDialog from "./RestoreBackupDialog.svelte";
   import { focusRegion, readShortcut, type Shortcut } from "./shortcuts";
@@ -114,7 +114,10 @@
   const selectedPaper = $derived(papers?.find((paper) => paper.id === selected));
   /** Shared by the reader and the Highlights tab. */
   const highlights = createHighlightStore({ onchanged: () => refresh() });
+  /** The user's last decision, read aloud once (Brief Section 10). */
+  let announcement = $state("");
   const decisions = createDecisionStore({
+    ondecided: (decision) => (announcement = SPOKEN[decision]),
     // The list shows the decision and reason too.
     onsaved: () => refresh(),
     onmetadatasaved: () => refresh(),
@@ -141,6 +144,8 @@
 
   $effect(() => {
     const id = selected;
+    // So that the same decision on the next paper is read again.
+    announcement = "";
     untrack(() => (id === null ? decisions.close() : decisions.open(session, id)));
   });
   /** The paper in the "Delete paper?" dialog. */
@@ -713,6 +718,8 @@
 {/snippet}
 
 <div class="workspace" class:compact inert={settingsSection !== null}>
+  <p class="spoken" aria-live="polite">{announcement}</p>
+
   <header bind:this={top}>
     <div class="start">
       <span bind:this={toggle}>
@@ -798,7 +805,13 @@
       {/if}
     </nav>
 
-    <div class="content" class:with-panel={selectedPaper} bind:this={scroller}>
+    <!-- Behind the open drawer nothing can be reached. -->
+    <div
+      class="content"
+      class:with-panel={selectedPaper}
+      inert={compact && drawerOpen}
+      bind:this={scroller}
+    >
       <div class="reading" bind:this={reading}>
         <main>
           {#if papers === null}
@@ -924,6 +937,16 @@
     display: grid;
     grid-template-rows: auto auto minmax(0, 1fr);
     height: 100vh;
+  }
+
+  /* Read by screen readers only; out of the grid. */
+  .spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   header {

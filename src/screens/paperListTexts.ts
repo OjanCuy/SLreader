@@ -14,7 +14,8 @@ export const DECISION_LABELS: Record<Decision, string> = {
   undecided: "Undecided",
 };
 
-const SPOKEN: Record<Decision, string> = {
+/** A decision as read aloud, also when the user has just chosen it. */
+export const SPOKEN: Record<Decision, string> = {
   include: "Included",
   exclude: "Excluded",
   undecided: "Undecided",

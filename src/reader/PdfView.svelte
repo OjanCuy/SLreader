@@ -421,8 +421,11 @@
       />
     {/snippet}
   </ReaderToolbar>
+  <!-- Focusable, so the keyboard can scroll the pages (WCAG 2.1.1). -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="scroller"
+    tabindex="0"
     bind:this={scroller}
     bind:clientWidth={viewWidth}
     bind:clientHeight={viewHeight}
@@ -478,6 +481,11 @@
     /* The wheel over the PDF stays in the PDF (Brief Section 9). */
     overscroll-behavior: contain;
     background: var(--surface-sunken);
+  }
+
+  /* Inside, where the panels around it do not cover the ring. */
+  .scroller:focus-visible {
+    outline-offset: calc(-1 * var(--focus-ring-width));
   }
 
   .column {

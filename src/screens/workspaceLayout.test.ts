@@ -128,6 +128,23 @@ describe("a paper's row (Brief Section 8)", () => {
   });
 });
 
+describe("announcements (Brief Section 10, T-52)", () => {
+  const spoken = () => document.querySelector('p[aria-live="polite"]')!.textContent;
+
+  it("reads a decision the user makes, and nothing when a paper is only opened", async () => {
+    show();
+    await fireEvent.click(await row(ROW_A));
+    const include = await screen.findByRole("radio", { name: "Include" });
+    expect(spoken()).toBe("");
+    await fireEvent.click(include);
+    expect(spoken()).toBe("Included");
+    await fireEvent.keyDown(window, { key: "u" });
+    expect(spoken()).toBe("Undecided");
+    await fireEvent.click(await row("Undecided, b.pdf"));
+    expect(spoken()).toBe("");
+  });
+});
+
 describe("the wide layout", () => {
   it("hides and shows the paper list, and remembers it (FR-08.5)", async () => {
     show();
@@ -178,6 +195,19 @@ describe("the stacked layout, below 1100 px (Brief Section 9)", () => {
     await fireEvent.keyDown(list()!, { key: "Escape" });
     expect(list()).toBeNull();
     expect(document.activeElement).toBe(button("Show paper list"));
+  });
+
+  it("keeps the reader out of reach behind the open drawer (T-52)", async () => {
+    narrow = true;
+    show();
+    await vi.waitFor(() => expect(mocked.listPapers).toHaveBeenCalled());
+    // The property: jsdom does not copy it to the attribute.
+    const inert = () => Boolean(document.querySelector<HTMLElement>(".frame > .content")!.inert);
+    expect(inert()).toBe(false);
+    await fireEvent.click(button("Show paper list"));
+    expect(inert()).toBe(true);
+    await fireEvent.keyDown(list()!, { key: "Escape" });
+    expect(inert()).toBe(false);
   });
 
   it("shows the status in the details bar and moves between it and the tabs", async () => {

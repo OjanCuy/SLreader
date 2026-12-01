@@ -55,6 +55,17 @@ const pairs: [string, string, number][] = [
   ["border-control", "surface-app", 3],
   ["focus-ring", "surface-panel", 3],
   ["focus-ring", "surface-app", 3],
+  // The open paper's row, the chosen Settings section, and the reader's background (T-52).
+  ...["accent-subtle", "surface-sunken"].flatMap((background): [string, string, number][] => [
+    ["text-primary", background, 4.5],
+    ["text-secondary", background, 4.5],
+    ["accent", background, 4.5],
+    ["status-error", background, 4.5],
+    ["decision-include", background, 3],
+    ["decision-exclude", background, 3],
+    ["decision-undecided", background, 3],
+    ["focus-ring", background, 3],
+  ]),
   // The highlight palette (PRD FR-08.6).
   ...["green", "red", "blue", "yellow", "purple", "orange", "pink", "gray"].map(
     (color): [string, string, number] => [`hl-${color}-swatch`, "surface-panel", 3],

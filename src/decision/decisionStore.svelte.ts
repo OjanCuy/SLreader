@@ -41,6 +41,8 @@ interface Unsaved {
 export type DecisionStore = ReturnType<typeof createDecisionStore>;
 
 interface Listeners {
+  /** The user chose another decision; it is on screen, not yet saved. */
+  ondecided?: (decision: Decision) => void;
   /** A decision or reason was saved: the counts have changed. */
   onsaved?: () => void;
   /** Metadata was saved: the paper list may show another title. */
@@ -49,7 +51,7 @@ interface Listeners {
   onrenumbered?: (from: number, to: number) => void;
 }
 
-export function createDecisionStore({ onsaved, onmetadatasaved, onrenumbered }: Listeners = {}) {
+export function createDecisionStore({ ondecided, onsaved, onmetadatasaved, onrenumbered }: Listeners = {}) {
   let paperId = $state<string | null>(null);
   let status = $state<"loading" | "ready" | "error">("loading");
   let screening = $state.raw<Screening | null>(null);
@@ -162,7 +164,9 @@ export function createDecisionStore({ onsaved, onmetadatasaved, onrenumbered }: 
   function decide(decision: Decision): Promise<void> {
     if (screening?.decision === decision) return Promise.resolve();
     const id = change({ decision });
-    return id === null ? Promise.resolve() : save(id);
+    if (id === null) return Promise.resolve();
+    ondecided?.(decision);
+    return save(id);
   }
 
   function chooseReason(exclusionReasonId: string | null): Promise<void> {

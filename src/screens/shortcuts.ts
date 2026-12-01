@@ -84,7 +84,7 @@ export interface Region {
  */
 export function focusRegion(regions: Region[], backwards: boolean): void {
   const targets = regions.flatMap(({ element, first }) => {
-    if (!element || element.closest("[hidden]")) return [];
+    if (!element || element.closest("[hidden], [inert]")) return [];
     const target =
       (first ? element.querySelector<HTMLElement>(first) : null) ??
       element.querySelector<HTMLElement>(FOCUSABLE);
