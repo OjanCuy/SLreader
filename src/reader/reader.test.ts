@@ -452,6 +452,38 @@ describe("Attach PDF", () => {
     expect(screen.getByText("PDF file is missing.")).toBeTruthy();
   });
 
+  it("offers Try again with the same file when it could not be saved (T-39)", async () => {
+    mocked.readPaperPdf.mockRejectedValueOnce(missing);
+    mocked.pickPdf.mockResolvedValue("C:\\Downloads\\kim.pdf");
+    mocked.attachPdf.mockResolvedValueOnce("write_failed");
+    const onattached = vi.fn();
+    show({ onattached });
+    await fireEvent.click(await screen.findByRole("button", { name: "Attach PDF" }));
+    await vi.waitFor(() => expect(toasts.map((toast) => toast.message)).toEqual([SAVE_ERROR]));
+    expect(onattached).not.toHaveBeenCalled();
+
+    mocked.attachPdf.mockResolvedValueOnce("attached");
+    const retry = toasts[0]!.actions![0]!;
+    expect(retry.label).toBe("Try again");
+    dismissToast(toasts[0]!.id);
+    retry.onselect();
+    expect(await screen.findByText("/ 3")).toBeTruthy();
+    expect(mocked.pickPdf).toHaveBeenCalledOnce();
+    expect(mocked.attachPdf).toHaveBeenLastCalledWith(7, "p1", "C:\\Downloads\\kim.pdf");
+    expect(onattached).toHaveBeenCalledOnce();
+  });
+
+  it("removes its Try again when the reader goes away", async () => {
+    mocked.readPaperPdf.mockRejectedValue(missing);
+    mocked.pickPdf.mockResolvedValue("C:\\Downloads\\kim.pdf");
+    mocked.attachPdf.mockResolvedValue("write_failed");
+    const view = show();
+    await fireEvent.click(await screen.findByRole("button", { name: "Attach PDF" }));
+    await vi.waitFor(() => expect(toasts).toHaveLength(1));
+    view.unmount();
+    expect(toasts).toHaveLength(0);
+  });
+
   it("uses the approved texts only", () => {
     expect(attachMessage("write_failed", "C:\\a.pdf")?.message).toBe(
       "Couldn't save: the disk is full or the folder is read-only.",

@@ -532,7 +532,12 @@
   async function runImport(paths: string[], allowIdentical: boolean) {
     try {
       const report = await importPdfs(session, paths, allowIdentical);
-      for (const { message, tone } of importMessages(report)) showToast(message, tone);
+      // Only the files that could not be saved are tried again (PRD Section 8).
+      const failed = report.files.filter((file) => file.outcome === "write_failed").map((file) => file.path);
+      for (const { message, tone, retry } of importMessages(report)) {
+        if (retry) offerRetry(message, failed, allowIdentical);
+        else showToast(message, tone);
+      }
       for (const file of report.files) {
         if (file.outcome === "identical" && file.identicalTo !== null) {
           ask(file.path, file.identicalTo);
@@ -540,8 +545,19 @@
       }
       await refresh();
     } catch (failure) {
-      showToast(libraryErrorMessage(failure, "create"), "error");
+      const message = libraryErrorMessage(failure, "create");
+      // Nothing was saved; the same files can be tried again.
+      if (message === SAVE_ERROR) offerRetry(message, paths, allowIdentical);
+      else showToast(message, "error");
     }
+  }
+
+  /** "Couldn't save…" + "Try again", which imports the same files once more. */
+  function offerRetry(message: string, paths: string[], allowIdentical: boolean) {
+    // Never dropped while another import runs: the Rust side handles one at a time.
+    const retry = { label: "Try again", onselect: () => runImport(paths, allowIdentical) };
+    // Belongs to this library: dismissed with its other questions.
+    questions.push(showToast(message, "error", [retry]));
   }
 
   function ask(path: string, existing: string) {

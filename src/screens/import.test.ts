@@ -103,6 +103,50 @@ describe("importing PDFs", () => {
     expect(screen.getByText("PDF file is missing.")).toBeTruthy();
   });
 
+  it("offers Try again for the files that could not be saved, and only those (T-39)", async () => {
+    mocked.pickPdfs.mockResolvedValue(["C:\\d\\a.pdf", "C:\\d\\b.pdf", "C:\\d\\c.pdf"]);
+    mocked.importPdfs.mockResolvedValueOnce(
+      report(["a.pdf", "added"], ["b.pdf", "write_failed"], ["c.pdf", "write_failed"]),
+    );
+    await show();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Upload PDF" })[0]);
+    await vi.waitFor(() =>
+      expect(messages()).toEqual(["1 PDF added.", "Couldn't save: the disk is full or the folder is read-only."]),
+    );
+    const failed = toasts.find((toast) => toast.tone === "error")!;
+    expect(failed.actions?.map((action) => action.label)).toEqual(["Try again"]);
+
+    mocked.importPdfs.mockResolvedValueOnce(report(["b.pdf", "added"], ["c.pdf", "added"]));
+    dismissToast(failed.id);
+    failed.actions![0]!.onselect();
+    await vi.waitFor(() => expect(messages()).toContain("2 PDFs added."));
+    expect(mocked.importPdfs).toHaveBeenLastCalledWith(7, ["C:\\d\\b.pdf", "C:\\d\\c.pdf"], false);
+  });
+
+  it("offers Try again with the same files when the whole import fails", async () => {
+    mocked.pickPdfs.mockResolvedValue(["C:\\d\\a.pdf"]);
+    mocked.importPdfs.mockRejectedValueOnce({ code: "other", detail: "disk I/O error" });
+    await show();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Upload PDF" })[0]);
+    await vi.waitFor(() =>
+      expect(messages()).toEqual(["Couldn't save: the disk is full or the folder is read-only."]),
+    );
+    mocked.importPdfs.mockResolvedValueOnce(report(["a.pdf", "added"]));
+    toasts[0]!.actions![0]!.onselect();
+    await vi.waitFor(() => expect(messages()).toContain("1 PDF added."));
+    expect(mocked.importPdfs).toHaveBeenCalledTimes(2);
+    expect(mocked.importPdfs).toHaveBeenLastCalledWith(7, ["C:\\d\\a.pdf"], false);
+  });
+
+  it("does not offer Try again when the library is no longer open", async () => {
+    mocked.pickPdfs.mockResolvedValue(["C:\\d\\a.pdf"]);
+    mocked.importPdfs.mockRejectedValueOnce({ code: "not_found", detail: "gone" });
+    await show();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Upload PDF" })[0]);
+    await vi.waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0]!.actions).toBeUndefined();
+  });
+
   it("does nothing when the file dialog is cancelled", async () => {
     mocked.pickPdfs.mockResolvedValue([]);
     await show();
@@ -258,10 +302,10 @@ describe("import messages", () => {
     ]);
   });
 
-  it("report a save failure once", () => {
+  it("report a save failure once, with Try again", () => {
     const list = importMessages(report(["a.pdf", "write_failed"], ["b.pdf", "write_failed"]));
-    expect(list.map((m) => m.message)).toEqual([
-      "Couldn't save: the disk is full or the folder is read-only.",
+    expect(list).toEqual([
+      { message: "Couldn't save: the disk is full or the folder is read-only.", tone: "error", retry: true },
     ]);
   });
 });

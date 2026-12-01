@@ -8,7 +8,7 @@
   to open the PDF and, once, to extract its text; it is never stored.
 -->
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import {
     attachPdf,
     extractLockedPaperText,
@@ -27,9 +27,9 @@
   import EmptyState from "../lib/components/EmptyState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import Spinner from "../lib/components/Spinner.svelte";
-  import { showToast } from "../lib/components/toasts.svelte";
+  import { dismissToast, showToast } from "../lib/components/toasts.svelte";
   import { attachMessage } from "../lib/importTexts";
-  import { libraryErrorMessage } from "../lib/libraryTexts";
+  import { libraryErrorMessage, SAVE_ERROR } from "../lib/libraryTexts";
   import { createHighlightStore, type HighlightStore } from "./highlightStore.svelte";
   import { createPageSaver, type PageSaver } from "./pageSaver";
   import PasswordDialog from "./PasswordDialog.svelte";
@@ -215,24 +215,46 @@
     return (failure as LibraryError | null)?.code === "not_found";
   }
 
+  /** "Try again" toasts of "Attach PDF"; they belong to this library and paper. */
+  const retries: number[] = [];
+  onDestroy(() => retries.forEach(dismissToast));
+
   async function attach() {
     if (paperId === null || attaching) return;
     attaching = true;
     try {
       const path = await pickPdf();
-      if (path === null) return;
-      const outcome = await attachPdf(session, paperId, path);
-      const message = attachMessage(outcome, path);
-      if (message) showToast(message.message, message.tone);
-      if (outcome === "attached" || outcome === "already_in_library") {
-        onattached();
-        reload++;
-      }
+      if (path !== null) await attachFile(paperId, path);
     } catch (failure) {
-      showToast(libraryErrorMessage(failure, "create"), "error");
+      showToast(libraryErrorMessage(failure, "load"), "error");
     } finally {
       attaching = false;
     }
+  }
+
+  /** Copies the chosen file; when it cannot be saved, "Try again" uses the same file. */
+  async function attachFile(id: string, path: string) {
+    let message;
+    try {
+      const outcome = await attachPdf(session, id, path);
+      message = attachMessage(outcome, path);
+      if (outcome === "attached" || outcome === "already_in_library") {
+        onattached();
+        // Only the paper on screen opens again.
+        if (paperId === id) reload++;
+      }
+    } catch (failure) {
+      const text = libraryErrorMessage(failure, "create");
+      message = { message: text, tone: "error" as const, retry: text === SAVE_ERROR };
+    }
+    if (!message) return;
+    if (!message.retry) {
+      showToast(message.message, message.tone);
+      return;
+    }
+    // Never dropped: copying never overwrites, so a second copy finds the file there.
+    const retry = { label: "Try again", onselect: () => attachFile(id, path) };
+    retries.push(showToast(message.message, "error", [retry]));
   }
 </script>
 

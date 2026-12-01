@@ -18,6 +18,8 @@ export function identicalMessage(existingFileName: string): string {
 export interface ImportMessage {
   message: string;
   tone: ToastTone;
+  /** Copying or saving failed: the toast offers "Try again" (PRD Section 8, T-39). */
+  retry?: boolean;
 }
 
 /** The toasts to show for one import, in order: the good news first. */
@@ -38,7 +40,7 @@ export function importMessages(report: ImportReport): ImportMessage[] {
     }
   }
   if (outcomes.includes("write_failed")) {
-    messages.push({ message: SAVE_ERROR, tone: "error" });
+    messages.push({ message: SAVE_ERROR, tone: "error", retry: true });
   }
   if (overLimit) {
     messages.push({
@@ -58,7 +60,7 @@ export function attachMessage(outcome: ImportOutcome, path: string): ImportMessa
     const fileName = path.split(/[\\/]/).pop() || path;
     return { message: `Could not open ${fileName}.`, tone: "error" };
   }
-  if (outcome === "write_failed") return { message: SAVE_ERROR, tone: "error" };
+  if (outcome === "write_failed") return { message: SAVE_ERROR, tone: "error", retry: true };
   return null;
 }
 

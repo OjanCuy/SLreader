@@ -801,6 +801,29 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_save_keeps_what_was_there_and_can_be_tried_again() {
+        // PRD Section 8 and T-39: the old data stays, and "Try again" imports the same file.
+        let s = setup();
+        s.import(&[s.source("old.pdf", PDF)]);
+        let new = s.pdf("new.pdf");
+        s.conn
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON paper BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+            .unwrap();
+
+        assert_eq!(s.outcomes(std::slice::from_ref(&new)), [WriteFailed]);
+        // The copy made for it is removed again; the paper already there is untouched.
+        assert!(!s.library.join(PDF_FOLDER).join("new.pdf").exists());
+        assert!(s.library.join(PDF_FOLDER).join("old.pdf").is_file());
+        assert_eq!(s.papers(), 1);
+
+        s.conn.execute_batch("DROP TRIGGER full;").unwrap();
+        assert_eq!(s.outcomes(&[new]), [Added]);
+        assert_eq!(s.papers(), 2);
+    }
+
+    #[test]
     fn recreates_a_deleted_pdfs_folder() {
         let s = setup();
         std::fs::remove_dir(s.library.join(PDF_FOLDER)).unwrap();
